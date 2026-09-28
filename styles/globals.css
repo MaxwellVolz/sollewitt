@@ -178,8 +178,8 @@ main {
   display: flex;
   flex-direction: column;
   align-items: center;
-  /* Vertically center the about-content; the hex-gallery is positioned
-     absolutely (centered) and sits behind it as a dimmed backdrop. */
+  /* Vertically center the about-content; the backdrop hex-gallery is
+     positioned absolutely (centered) and sits behind it as decoration. */
   justify-content: center;
   background: var(--fg);
   color: var(--bg);
@@ -187,11 +187,9 @@ main {
   scroll-snap-stop: always;
   padding: 1rem;
   gap: 1.5rem;
-  /* overflow: visible so the per-tile hover/launch rise (translateZ pop)
-     isn't clipped at the section edges; body's overflow-x: hidden contains
-     any horizontal escape. The hex-gallery is vertically centered and
-     sized to fit within 100dvh on any reasonable viewport. */
-  overflow: visible;
+  /* The backdrop is decorative and may bleed past the edges while it
+     drifts; clip it to the panel. */
+  overflow: hidden;
 }
 
 .about-content {
@@ -200,16 +198,11 @@ main {
   text-align: center;
   padding: 0 0.5rem;
   flex-shrink: 0;
-  /* Lift above the dimmed hex backdrop. text-shadow gives extra contrast
-     for whichever tile happens to sit under the text. */
+  /* Lift above the decorative hex backdrop. text-shadow gives extra
+     contrast for whichever tile happens to sit under the text. */
   position: relative;
   z-index: 2;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
-  /* Let clicks fall THROUGH the text block to the hex tiles behind it.
-     Without this, the full 480px-wide box (even its empty areas) would
-     swallow taps and leave the hexes under the heading/paragraph
-     unclickable. Links opt back in via `.about-content a` below. */
-  pointer-events: none;
 }
 
 /* --- Help icon (fixed top-left) --- */
@@ -242,30 +235,45 @@ main {
 
 /* --- Hex gallery (drawing index) --- */
 
+/* HexGallery renders in two variants:
+   - --backdrop: tilted, dimmed, slowly drifting decoration behind the About
+     text. aria-hidden and pointer-events: none — it is never a target.
+   - --index: flat, full-brightness navigation grid in its own panel with
+     nothing layered over it, so every tile is visible and tappable. */
 .hex-gallery {
-  /* Absolutely centered backdrop. Sits behind .about-content (z-index: 0
-     vs 2) and is dimmed to 0.45 so the centered "About" text reads on
-     top. Mobile brightens this (see the 640px query) since the index is a
-     primary interaction there rather than a backdrop. */
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
   width: 100%;
-  max-width: 100%;
   min-width: 0;
-  margin-top: 0;
   display: flex;
   justify-content: center;
   align-items: center;
   overflow: visible;
   padding: 0;
-  z-index: 0;
-  opacity: 0.45;
   /* Establish a 3D viewing context. Tile rotateX/translateZ in children
      resolves into real perspective foreshortening and hover-Z pop. */
   perspective: 1400px;
   perspective-origin: center 35%;
+}
+
+.hex-gallery--backdrop {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 0;
+  opacity: 0.3;
+  pointer-events: none;
+  /* Slow ambient drift. Uses the independent `translate` property so it
+     composes with the centering `transform` above instead of fighting it. */
+  animation: hex-backdrop-drift 38s ease-in-out infinite alternate;
+}
+
+@keyframes hex-backdrop-drift {
+  from {
+    translate: -3% -2%;
+  }
+  to {
+    translate: 3% 2%;
+  }
 }
 
 .hex-grid {
@@ -296,10 +304,19 @@ main {
   }
 }
 
-/* When the gallery is hovered, lift the plane back toward the viewer a
-   touch — the rest of the lift comes from the per-tile rise. */
-.hex-gallery:hover .hex-grid {
-  transform: rotateX(20deg) rotateZ(-3deg);
+/* The index plane lies flat: no tilt, no settle — foreshortened rows are
+   harder to read and to hit. */
+.hex-gallery--index .hex-grid {
+  transform: none;
+  animation: none;
+}
+
+/* The index blooms in only once scrolled into view (HexGallery adds
+   --revealed via IntersectionObserver); until then its tiles stay hidden
+   so the entrance isn't spent off-screen. */
+.hex-gallery--index .hex-grid:not(.hex-grid--revealed) .hex-preview {
+  opacity: 0;
+  animation: none;
 }
 
 .hex-preview {
@@ -386,6 +403,10 @@ main {
   overflow: visible;
 }
 
+.hex-preview--decorative {
+  cursor: default;
+}
+
 .hex-preview:hover,
 .hex-preview:focus-visible,
 .hex-preview--launching {
@@ -412,6 +433,53 @@ main {
 
 .hex-preview:focus-visible {
   outline: none;
+  color: var(--bg);
+}
+
+/* Index tiles are the primary way in, so they show at full brightness
+   with their number always visible rather than dimmed until hover. */
+.hex-gallery--index .hex-clip {
+  filter: none;
+}
+
+.hex-gallery--index .hex-label {
+  opacity: 1;
+}
+
+/* --- Index panel --- */
+
+.index-section {
+  /* min-height (not height): the grid is allowed to run past one viewport
+     on narrow phones. A snap area taller than the viewport scrolls freely
+     inside itself under mandatory snapping. */
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2rem;
+  padding: 3rem 1rem 4rem;
+  background: var(--fg);
+  color: var(--bg);
+  scroll-snap-align: start;
+}
+
+.index-header {
+  text-align: center;
+}
+
+.index-header h2 {
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  opacity: 0.6;
+  margin-bottom: 0.5rem;
+}
+
+.index-header p {
+  font-size: 0.95rem;
+  opacity: 0.8;
 }
 
 .hex-label {
@@ -464,9 +532,22 @@ main {
   text-decoration: none;
   opacity: 0.8;
   transition: opacity 0.2s;
-  /* Re-enable clicks on links specifically (the container is
-     pointer-events: none so taps pass through to the hexes). */
-  pointer-events: auto;
+}
+
+.about-content a.about-browse {
+  font-size: 0.95rem;
+  opacity: 1;
+  padding: 0.6rem 1rem;
+  border: 1px solid rgba(245, 243, 238, 0.35);
+  border-radius: 999px;
+  align-self: center;
+  text-shadow: none;
+  background: rgba(26, 26, 26, 0.6);
+}
+
+.about-content a.about-browse:hover,
+.about-content a.about-browse:focus-visible {
+  border-color: var(--bg);
 }
 
 .about-content a:hover {
@@ -494,28 +575,20 @@ main {
     max-width: none;
   }
 
-  /* Mobile: the index is a primary interaction here, not just a backdrop.
-     Keep it within the viewport (no 110vw bleed) so every tile sits
-     on-screen and is tappable, and lift the opacity so the artwork reads
-     as a real browsable index. Centering / z-index come from the base
-     styles (shared with desktop). */
-  .hex-gallery {
-    width: 100%;
-    max-width: 100%;
-    opacity: 0.6;
+  /* On a narrow screen the backdrop fills most of the panel behind the
+     paragraph, so dim it further to keep the copy the clear focus. */
+  .hex-gallery--backdrop {
+    opacity: 0.2;
   }
 
-  /* Brighten the tiles themselves so the drawings are legible at a glance
-     (there's no hover on touch to brighten them on demand). */
-  .hex-clip {
-    filter: brightness(0.85) saturate(0.95);
-  }
-
-  /* No hover on touch, so show the #number on every tile permanently and
-     give the chip a stronger backing for legibility over the artwork. */
+  /* Stronger chip backing for the always-on index labels on small tiles. */
   .hex-label {
-    opacity: 1;
     background: rgba(0, 0, 0, 0.8);
+  }
+
+  .index-section {
+    padding: 2.5rem 1rem 3rem;
+    gap: 1.5rem;
   }
 
   .about-content p {
@@ -529,7 +602,8 @@ main {
    last so it out-ranks the animation declarations above. */
 @media (prefers-reduced-motion: reduce) {
   .hex-preview,
-  .hex-grid {
+  .hex-grid,
+  .hex-gallery--backdrop {
     animation: none;
   }
 }

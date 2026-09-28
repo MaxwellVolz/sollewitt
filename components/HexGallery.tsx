@@ -1,25 +1,45 @@
 'use client'
 
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { drawings } from '@/lib/drawings'
 import { HexPreview } from './HexPreview'
 
 const HEX_W_DESKTOP = 128
 const HEX_W_MOBILE = 84
 
-function computeDims(width: number) {
+type Variant = 'backdrop' | 'index'
+
+function computeDims(width: number, variant: Variant) {
   const cellW = width < 640 ? HEX_W_MOBILE : HEX_W_DESKTOP
-  const fit = Math.max(1, Math.floor((width - cellW * 0.5) / cellW))
-  return { cols: fit, hexW: cellW }
+  if (variant === 'backdrop') {
+    const fit = Math.max(1, Math.floor((width - cellW * 0.5) / cellW))
+    return { cols: fit, hexW: cellW }
+  }
+  // Index: stretch tiles to fill the row exactly (the offset row needs an
+  // extra half tile), so phones get 4 comfortably-tappable columns instead
+  // of 3 undersized ones with a ragged gutter.
+  const cols = Math.max(3, Math.round(width / cellW - 0.5))
+  return { cols, hexW: Math.min(HEX_W_DESKTOP, width / (cols + 0.5)) }
 }
 
-export function HexGallery() {
+interface HexGalleryProps {
+  // backdrop: dimmed, tilted, drifting decoration behind the About text —
+  //   aria-hidden and non-interactive so it never competes with the copy.
+  // index: flat, full-brightness, tappable navigation grid in its own panel.
+  variant: Variant
+}
+
+export function HexGallery({ variant }: HexGalleryProps) {
+  const decorative = variant === 'backdrop'
   const containerRef = useRef<HTMLDivElement>(null)
   // Default to desktop sizing so SSR and the first client paint produce
   // identical markup. Real measurement happens in useLayoutEffect before
   // the browser paints, so the user never sees this default.
   const [{ cols, hexW }, setDims] = useState(() => ({ cols: 8, hexW: HEX_W_DESKTOP }))
   const [measured, setMeasured] = useState(false)
+  // The index lives below the fold, so its bloom entrance waits until the
+  // panel is actually on screen instead of playing unseen on page load.
+  const [revealed, setRevealed] = useState(decorative)
 
   // useLayoutEffect runs synchronously after the DOM is committed but
   // before the browser paints — so the user only ever sees the corrected
@@ -36,7 +56,7 @@ export function HexGallery() {
       // pre-settle desktop-sized clientWidth on a mobile viewport) while
       // staying loose enough not to clip a normally-sized container.
       const w = Math.min(el.clientWidth, window.innerWidth * 1.2)
-      const next = computeDims(w)
+      const next = computeDims(w, variant)
       setDims((prev) => (prev.cols === next.cols && prev.hexW === next.hexW ? prev : next))
     }
 
@@ -45,7 +65,24 @@ export function HexGallery() {
     const obs = new ResizeObserver(compute)
     obs.observe(el)
     return () => obs.disconnect()
-  }, [])
+  }, [variant])
+
+  useEffect(() => {
+    if (revealed) return
+    const el = containerRef.current
+    if (!el) return
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setRevealed(true)
+          io.disconnect()
+        }
+      },
+      { threshold: 0.2 },
+    )
+    io.observe(el)
+    return () => io.disconnect()
+  }, [revealed])
 
   const hexH = hexW * (2 / Math.sqrt(3))
   const rowStep = hexH * 0.75
@@ -81,9 +118,13 @@ export function HexGallery() {
     })
 
   return (
-    <div className="hex-gallery" aria-label="Drawing index" ref={containerRef}>
+    <div
+      className={`hex-gallery hex-gallery--${variant}`}
+      ref={containerRef}
+      aria-hidden={decorative || undefined}
+    >
       <div
-        className="hex-grid"
+        className={`hex-grid${revealed ? ' hex-grid--revealed' : ''}`}
         // Hidden until first measurement commits. Prevents the brief flash
         // of the SSR default layout in the (rare) case where measured cols
         // differ — and prevents fall-in animations starting against an
@@ -99,6 +140,7 @@ export function HexGallery() {
             key={drawing.id}
             instruction={drawing}
             index={i}
+            decorative={decorative}
             style={{
               left: `${left}px`,
               top: `${top}px`,

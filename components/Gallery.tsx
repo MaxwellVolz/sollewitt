@@ -36,13 +36,23 @@ export function Gallery() {
             producing unique variations with every reload.
           </p>
           <div className="about-links">
+            <a href="#index" className="about-browse">
+              Browse all {drawings.length} drawings ↓
+            </a>
             <a href="https://massmoca.org/sol-lewitt/" target="_blank" rel="noopener noreferrer">
               Visit the Sol LeWitt collection at MASS MoCA →
             </a>
           </div>
         </div>
-        <HexGallery />
+        <HexGallery variant="backdrop" />
       </section>
+      <nav id="index" className="index-section" aria-labelledby="index-heading">
+        <header className="index-header">
+          <h2 id="index-heading">Index</h2>
+          <p>{drawings.length} wall drawings — tap one to view it</p>
+        </header>
+        <HexGallery variant="index" />
+      </nav>
       {drawings.map((drawing) => (
         <WallSection
           key={drawing.id}

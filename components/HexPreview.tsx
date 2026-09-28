@@ -8,6 +8,9 @@ interface HexPreviewProps {
   instruction: DrawingInstruction
   index: number
   style?: React.CSSProperties
+  // Backdrop tiles are pure decoration: rendered as a plain div so they
+  // take no focus, receive no clicks, and are skipped by assistive tech.
+  decorative?: boolean
 }
 
 // Virtual render size: each preview is generated at this resolution and
@@ -67,7 +70,7 @@ function drawAll(ctx: CanvasRenderingContext2D, strokes: StrokeElement[]) {
   }
 }
 
-export function HexPreview({ instruction, index, style }: HexPreviewProps) {
+export function HexPreview({ instruction, index, style, decorative }: HexPreviewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [launching, setLaunching] = useState(false)
 
@@ -116,12 +119,22 @@ export function HexPreview({ instruction, index, style }: HexPreviewProps) {
 
   const number = instruction.title.replace(/[^0-9]/g, '')
 
+  if (decorative) {
+    return (
+      <div className="hex-preview hex-preview--decorative" style={style}>
+        <div className="hex-clip">
+          <canvas ref={canvasRef} />
+        </div>
+      </div>
+    )
+  }
+
   return (
     <button
       type="button"
       className={`hex-preview${launching ? ' hex-preview--launching' : ''}`}
       onClick={handleClick}
-      aria-label={`Jump to ${instruction.title}`}
+      aria-label={`Jump to ${instruction.title}${instruction.year ? ` (${instruction.year})` : ''}`}
       style={style}
     >
       <div className="hex-clip">
