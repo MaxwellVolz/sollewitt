@@ -1,6 +1,6 @@
 # Sol LeWitt Generative Wall Drawings
 
-A Next.js web gallery that renders Sol LeWitt's instruction-based wall drawings using generative algorithms. 20 drawings implemented across 1969–1973.
+A Next.js web gallery that renders Sol LeWitt's instruction-based wall drawings using generative algorithms. 35 drawings, 1969–2005.
 
 ## Commands
 
@@ -15,47 +15,50 @@ A Next.js web gallery that renders Sol LeWitt's instruction-based wall drawings 
 ### Project Structure
 
 ```
-app/                    # Next.js app router
-  layout.tsx            # Root layout with Space Grotesk font
-  page.tsx              # Main page rendering Gallery
+app/                    # Next.js app router (layout loads Libre Franklin)
 components/
-  Gallery.tsx           # Maps drawings to WallSection components, includes footer
-  WallSection.tsx       # Full-viewport section with canvas, controls, timeline
-  DrawingCanvas.tsx     # Canvas rendering with incremental stroke drawing
-  Controls.tsx          # Play/stop/reroll/download buttons (share icon on mobile)
-  Timeline.tsx          # Progress bar with seek functionality
+  Gallery.tsx           # Page: bar, entrance, index, drawings, colophon; hash links and arrow keys
+  Hero.tsx              # #797 drawing itself at the entrance
+  Thumb.tsx             # Index thumbnail (square wall, painted lazily)
+  WallSection.tsx       # One drawing: wall, label, scrubber, Redraw / Look closer / Save
+  Artwork.tsx           # The two stacked canvases, driven by a Player
+  Viewer.tsx            # Full-screen pinch-zoom view, redraws vectors when a gesture settles
+  useFormat.ts          # 'wide' | 'tall' (keep its query in sync with globals.css)
 lib/
-  engine.ts             # Core rendering engine - generates strokes from instructions
-  drawings/             # Drawing instruction definitions
-    index.ts            # Exports all drawings array
-    wall-drawing-*.ts   # Individual drawing configs
-types/
-  drawings.ts           # TypeScript types for DrawingInstruction, StrokeElement, etc.
-styles/
-  globals.css           # All styles (no CSS modules)
-docs/
-  drawing_instructions.md  # Original LeWitt instruction texts (implemented + candidates)
+  engine.ts             # Generates strokes from instructions
+  paint.ts              # Wall proportions, stroke painting, full-resolution export
+  player.ts             # Time-based drawing with partial strokes
+  thumbs.ts             # Time-sliced thumbnail queue
+  drawings/             # One DrawingInstruction per file, index.ts exports them all
+types/drawings.ts
+styles/globals.css      # All styles
+docs/drawing_instructions.md
 ```
+
+### Sizing
+
+Strokes are generated in **wall units**, on a wall of constant area (900² units), then scaled as a whole. Never use screen pixels in the engine. A drawing sets its proportions with `wall: { wide, tall }` (defaults 3:2 and 5:6); use 1:1 for both when the instruction says "square". Thumbnails always use a square wall, so every handler must work at any proportion.
 
 ### Drawing System
 
 Drawings are defined as `DrawingInstruction` objects with:
 - `id`, `title`, `description`, `year`, `medium`
-- `backgroundColor` (optional) - section background color, defaults to white
+- `backgroundColor` (optional) - wall color, defaults to white
+- `wall` (optional) - proportions, see Sizing
 - `steps` - array of drawing steps
 
-The engine (`lib/engine.ts`) interprets these steps and generates `StrokeElement[]` which are rendered incrementally on a canvas based on timeline progress.
+The engine (`lib/engine.ts`) interprets these steps and generates `StrokeElement[]` which `Player` draws over time.
 
 ### Step Types
 
 | Type | Description | Used by |
 |------|-------------|---------|
-| `divide` | Splits the wall into a grid of cells (optional `drawGrid`) | #11, #17, #19, #47, #56, #85, #87 |
-| `lines` | Fills cells with line-kind combinations (modes: `unique`, `progressive`, default) | #11, #17, #19, #47, #56, #87 |
+| `divide` | Splits the wall into a grid of cells (optional `drawGrid`) | #11, #17, #19, #56, #87 |
+| `lines` | Fills cells with line-kind combinations (modes: `unique`, `progressive`, default) | #11, #17, #19, #56, #87 |
 | `bands` | Random bands of parallel lines in selected directions | #16 |
 | `pegboard` | Grid of evenly-spaced colored squares on a gray ground | #38 |
 | `wobbly-lines` | Hand-drawn-style not-straight lines in one direction | #46 |
-| `combinatorial` | Rows enumerating 1-, 2-, 3-, 4-direction combinations | #85 |
+| `combinatorial` | Rows (or `layout: 'grid'` / `'strip'`) enumerating all 15 direction combinations | #85, #47, #422 |
 | `scattered-lines` | Many short lines at random positions and angles | #86 |
 | `grid-wobbly` | Grid where each cell holds wobbly lines in one direction | #88 |
 | `combinatorial-wobbly` | Color combinations of vertical wobbly lines across cells | #95 |
@@ -68,16 +71,16 @@ The engine (`lib/engine.ts`) interprets these steps and generates `StrokeElement
 
 - `unique: true` - Each cell gets a different single direction (#17)
 - `progressive: true` - Cell 0 gets 1 direction, cell 1 gets 2, etc. (#56, #87)
-- Default - Each cell gets `pickPerCell` random directions (#11, #19, #47)
+- Default - Each cell gets `pickPerCell` random directions (#11, #19)
 
 ### Key Patterns
 
 - Seeded random for reproducible outputs - each drawing has a seed that can be rerolled
-- Double-buffered canvas rendering - offscreen buffer accumulates strokes, blits to display
-- RequestAnimationFrame loop for smooth animation
-- Scroll snapping between full-viewport sections
-- White background default for all drawings (composited into downloads)
-- Web Share API on mobile for native "Save Image" experience
+- `Player` commits finished strokes to a base canvas once; strokes in progress go on a transparent canvas above. No frame loop runs when nothing changes
+- Only the drawing on screen and its neighbours mount canvases (IntersectionObserver in `WallSection`)
+- Drawings start by themselves when they reach the middle of the screen; reduced motion shows them finished
+- Mandatory scroll snapping; sections use `svh` so mobile toolbars never resize a drawing
+- Hand-drawn lines set `smooth: true` in their style
 
 ## Adding a New Drawing
 
@@ -89,7 +92,7 @@ The engine (`lib/engine.ts`) interprets these steps and generates `StrokeElement
 
 ## Style Guide
 
-- Use CSS custom properties defined in `:root` (`--bg`, `--fg`, `--muted`, etc.)
-- Mobile breakpoint at 640px
-- Font: Space Grotesk (loaded via next/font)
+- Use CSS custom properties defined in `:root` (`--room`, `--ink`, `--quiet`, `--rule`)
+- Layout switches on `max-aspect-ratio: 4/5`, not width
+- Font: Libre Franklin (loaded via next/font)
 - Drawings default to white background unless `backgroundColor` specified

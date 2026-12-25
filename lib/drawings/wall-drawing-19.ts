@@ -7,6 +7,7 @@ export const wallDrawing19: DrawingInstruction = {
     'A wall divided vertically into six equal parts, with two of the four kinds of line directions superimposed in each part.',
   year: 1969,
   medium: 'Black pencil',
+  wall: { wide: 2, tall: 5 / 6 },
   steps: [
     {
       type: 'divide',
@@ -17,8 +18,7 @@ export const wallDrawing19: DrawingInstruction = {
       params: {
         lineKinds: ['horizontal', 'vertical', 'diagonal-left', 'diagonal-right'],
         pickPerCell: 2,
-        density: { min: 12, max: 25 },
-        strokeWidth: { min: 0.5, max: 1.5 },
+        density: { min: 20, max: 30 },
       },
     },
   ],

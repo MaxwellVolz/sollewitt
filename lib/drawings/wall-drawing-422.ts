@@ -7,6 +7,7 @@ export const wallDrawing422: DrawingInstruction = {
     'A wall divided vertically into fifteen equal parts, each with a different line direction and color, and all combinations.',
   year: 1984,
   medium: 'Color ink wash',
+  wall: { wide: 2, tall: 5 / 6 },
   steps: [
     {
       type: 'combinatorial',
@@ -19,7 +20,7 @@ export const wallDrawing422: DrawingInstruction = {
           '#d4a5a5', '#ffd93d', '#1a1a1a', '#a25a44',
           '#4f7942', '#b6321c', '#2f4f4f',
         ],
-        density: { min: 18, max: 30 },
+        density: { min: 22, max: 30 },
       },
     },
   ],

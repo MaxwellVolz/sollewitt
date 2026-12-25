@@ -1,176 +1,192 @@
 'use client'
 
-import { useRef, useState, useCallback, useEffect } from 'react'
-import { DrawingInstruction } from '@/types/drawings'
-import { DrawingCanvas, type DrawingCanvasHandle } from './DrawingCanvas'
-import { Timeline } from './Timeline'
-import { Controls } from './Controls'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Download, Maximize2, RotateCw, Share } from 'lucide-react'
+import type { DrawingInstruction } from '@/types/drawings'
+import { generateStrokes } from '@/lib/engine'
+import { groundOf, renderStill, wallFor, wallRatio } from '@/lib/paint'
+import { Artwork, type ArtworkHandle } from './Artwork'
+import { Viewer } from './Viewer'
+import { useFormat } from './useFormat'
 
 interface WallSectionProps {
   instruction: DrawingInstruction
-  seed: number
-  onReroll: () => void
+  onActive: (id: string) => void
 }
 
-const PLAY_DURATION = 5000
+const newSeed = () => Math.floor(Math.random() * 100000)
+const LONG_TEXT = 150
+const EXPORT_LONG_SIDE = 3000
 
-// Returns true when the section's background is dark/mid enough that the
-// default muted-gray instruction text would fail contrast against it.
-// Threshold deliberately on the high side so mid-gray backgrounds (like the
-// #b0b0b0 pegboard wall) also flip to the light text palette.
-function isDimBackground(color: string | undefined): boolean {
-  if (!color) return false
-  const m = color.trim().match(/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i)
-  if (!m) return false
-  const hex = m[1]
-  const expand = hex.length === 3
-    ? hex.split('').map((c) => c + c).join('')
-    : hex
-  const r = parseInt(expand.slice(0, 2), 16)
-  const g = parseInt(expand.slice(2, 4), 16)
-  const b = parseInt(expand.slice(4, 6), 16)
-  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255
-  return lum < 0.85
-}
+export const WallSection = memo(function WallSection({ instruction, onActive }: WallSectionProps) {
+  const { id, title, year, medium, description } = instruction
+  const format = useFormat()
+  const ratio = wallRatio(instruction, format)
 
-export function WallSection({ instruction, seed, onReroll }: WallSectionProps) {
-  const [isPlaying, setIsPlaying] = useState(false)
-  const [hasPlayed, setHasPlayed] = useState(false)
-  const [showInstructions, setShowInstructions] = useState(true)
-  const [fadeOut, setFadeOut] = useState(false)
-  const [timelineProgress, setTimelineProgress] = useState(0)
-  const rafRef = useRef<number>(0)
-  const startRef = useRef<number>(0)
-  const progressRef = useRef(0)
-  const timelineBarRef = useRef<HTMLDivElement>(null)
-  const canvasHandle = useRef<DrawingCanvasHandle>(null)
+  const sectionRef = useRef<HTMLElement>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const scrubRef = useRef<HTMLInputElement>(null)
+  const art = useRef<ArtworkHandle>(null)
+  const progress = useRef(0)
 
-  const play = useCallback(() => {
-    setIsPlaying(true)
-    setHasPlayed(true)
-    progressRef.current = 0
-    setTimelineProgress(0)
-    startRef.current = performance.now()
+  const [near, setNear] = useState(false)
+  const [active, setActive] = useState(false)
+  const [seed, setSeed] = useState<number | null>(null)
+  const [viewing, setViewing] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const [canShare, setCanShare] = useState(false)
 
-    const tick = (now: number) => {
-      const elapsed = now - startRef.current
-      const t = Math.min(elapsed / PLAY_DURATION, 1)
-      progressRef.current = t
-
-      if (timelineBarRef.current) {
-        const bar = timelineBarRef.current.firstElementChild as HTMLElement | null
-        if (bar) bar.style.width = `${t * 100}%`
-      }
-
-      if (t < 1) {
-        rafRef.current = requestAnimationFrame(tick)
-      } else {
-        setTimelineProgress(1)
-        setIsPlaying(false)
-      }
-    }
-    rafRef.current = requestAnimationFrame(tick)
-  }, [])
-
-  const handleCreate = useCallback(() => {
-    setFadeOut(true)
-    setTimeout(() => {
-      setShowInstructions(false)
-      setFadeOut(false)
-      play()
-    }, 400)
-  }, [play])
-
+  // Only the drawing on screen and its neighbours hold canvases in memory.
   useEffect(() => {
-    return () => cancelAnimationFrame(rafRef.current)
+    const el = sectionRef.current!
+    setCanShare(window.matchMedia('(pointer: coarse)').matches && !!navigator.canShare)
+    const nearObs = new IntersectionObserver(
+      ([e]) => {
+        setNear(e.isIntersecting)
+        if (e.isIntersecting) setSeed((s) => s ?? newSeed())
+      },
+      { rootMargin: '60% 0px' },
+    )
+    const activeObs = new IntersectionObserver(
+      ([e]) => {
+        setActive(e.isIntersecting)
+        if (e.isIntersecting) onActive(id)
+      },
+      // Active once the section covers the middle of the screen.
+      { rootMargin: '-45% 0px -45% 0px' },
+    )
+    nearObs.observe(el)
+    activeObs.observe(el)
+    return () => {
+      nearObs.disconnect()
+      activeObs.disconnect()
+    }
+  }, [id, onActive])
+
+  const wall = useMemo(() => wallFor(ratio), [ratio])
+  const mounted = near || viewing
+  const strokes = useMemo(
+    () => (mounted && seed !== null ? generateStrokes(instruction, seed, wall.w, wall.h) : null),
+    [mounted, instruction, seed, wall],
+  )
+
+  // Written straight to the input: no React render per animation frame.
+  const handleTime = useCallback((t: number) => {
+    progress.current = t
+    const input = scrubRef.current
+    if (!input) return
+    input.value = String(Math.round(t * 1000))
+    input.style.setProperty('--p', String(t))
   }, [])
 
-  const handleSeek = useCallback((t: number) => {
-    cancelAnimationFrame(rafRef.current)
-    setIsPlaying(false)
-    progressRef.current = t
-    setTimelineProgress(t)
-  }, [])
+  const redraw = () => {
+    progress.current = 0
+    setSeed(newSeed())
+  }
 
-  const handleReroll = useCallback(() => {
-    cancelAnimationFrame(rafRef.current)
-    progressRef.current = 0
-    setTimelineProgress(0)
-    setHasPlayed(false)
-    setShowInstructions(true)
-    onReroll()
-  }, [onReroll])
-
-  const handleDownload = useCallback(async () => {
-    const buffer = canvasHandle.current?.getCanvas()
-    if (!buffer) return
-
-    // Create a composite canvas with background + strokes
-    const composite = document.createElement('canvas')
-    composite.width = buffer.width
-    composite.height = buffer.height
-    const ctx = composite.getContext('2d')!
-
-    // Fill background
-    ctx.fillStyle = instruction.backgroundColor || '#ffffff'
-    ctx.fillRect(0, 0, composite.width, composite.height)
-
-    // Draw strokes on top
-    ctx.drawImage(buffer, 0, 0)
-
-    const filename = `${instruction.id}_${seed}.png`
-
-    // Try Web Share API on mobile for better UX (native share sheet with "Save Image")
-    if (navigator.share && navigator.canShare) {
+  const save = async () => {
+    if (!strokes) return
+    const canvas = renderStill(instruction, strokes, wall, wall.w * (EXPORT_LONG_SIDE / Math.max(wall.w, wall.h)))
+    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'))
+    canvas.width = canvas.height = 0
+    if (!blob) return
+    const file = new File([blob], `${id}_${seed}.png`, { type: 'image/png' })
+    if (canShare && navigator.canShare({ files: [file] })) {
       try {
-        const blob = await new Promise<Blob>((resolve) =>
-          composite.toBlob((b) => resolve(b!), 'image/png')
-        )
-        const file = new File([blob], filename, { type: 'image/png' })
-
-        if (navigator.canShare({ files: [file] })) {
-          await navigator.share({
-            files: [file],
-            title: instruction.title,
-          })
-          return
-        }
+        await navigator.share({ files: [file], title })
+        return
       } catch (err) {
-        // User cancelled or share failed - fall through to download
         if ((err as Error).name === 'AbortError') return
       }
     }
-
-    // Fallback: direct download
+    const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
-    link.download = filename
-    link.href = composite.toDataURL('image/png')
+    link.download = file.name
+    link.href = url
     link.click()
-  }, [instruction.backgroundColor, instruction.id, instruction.title, seed])
+    setTimeout(() => URL.revokeObjectURL(url), 10000)
+  }
 
-  const drawingDone = hasPlayed && !isPlaying
-  const dimBg = isDimBackground(instruction.backgroundColor)
+  const toggleText = () => {
+    // Pin the stage first, so the drawing holds still while the label grows.
+    const stage = stageRef.current!
+    stage.style.flex = expanded ? '' : `0 0 ${stage.offsetHeight}px`
+    setExpanded(!expanded)
+  }
+
+  const number = title.replace(/\D/g, '')
 
   return (
     <section
-      id={instruction.id}
-      className={`wall-section${dimBg ? ' wall-section--dim' : ''}`}
-      style={{ backgroundColor: instruction.backgroundColor || '#ffffff' }}
+      ref={sectionRef}
+      id={id}
+      className="work"
+      data-expanded={expanded || undefined}
+      aria-labelledby={`${id}-title`}
+      style={{ '--wide': wallRatio(instruction, 'wide'), '--tall': wallRatio(instruction, 'tall') } as React.CSSProperties}
     >
-      {showInstructions && (
-        <div className={`instruction-header${fadeOut ? ' fade-out' : ''}`}>
-          <span className="instruction-label">
-            {instruction.title} ({instruction.year})
-          </span>
-          <span className="instruction-subtitle">{instruction.description}</span>
-          <button className="create-button" onClick={handleCreate}>Create</button>
+      <div className="stage" ref={stageRef}>
+        <button
+          type="button"
+          className="wall"
+          style={{ background: groundOf(instruction) }}
+          onClick={() => setViewing(true)}
+          aria-label={`Look closer at ${title}`}
+        >
+          {strokes && (
+            <Artwork
+              key={seed}
+              ref={art}
+              strokes={strokes}
+              wall={wall}
+              active={active && !viewing}
+              initialProgress={progress.current}
+              onTime={handleTime}
+            />
+          )}
+        </button>
+      </div>
+
+      <div className="label">
+        <h2 id={`${id}-title`}>Wall Drawing {number}</h2>
+        <p className="label-meta">
+          {year}
+          {medium && <>, {medium.charAt(0).toLowerCase() + medium.slice(1)}</>}
+        </p>
+        <p className="label-text">{description}</p>
+        {description.length > LONG_TEXT && (
+          <button type="button" className="label-more" onClick={toggleText} aria-expanded={expanded}>
+            {expanded ? 'Show less' : 'Read all'}
+          </button>
+        )}
+        <div className="tools">
+          <input
+            ref={scrubRef}
+            className="scrub"
+            type="range"
+            min={0}
+            max={1000}
+            defaultValue={0}
+            aria-label={`Drawing progress of ${title}`}
+            onInput={(e) => art.current?.seek(Number(e.currentTarget.value) / 1000)}
+          />
+          <button type="button" onClick={redraw}>
+            <RotateCw size={17} strokeWidth={1.75} aria-hidden="true" /> Redraw
+          </button>
+          <button type="button" onClick={() => setViewing(true)}>
+            <Maximize2 size={17} strokeWidth={1.75} aria-hidden="true" /> Look closer
+          </button>
+          <button type="button" onClick={save}>
+            {canShare
+              ? <Share size={17} strokeWidth={1.75} aria-hidden="true" />
+              : <Download size={17} strokeWidth={1.75} aria-hidden="true" />} Save
+          </button>
         </div>
+      </div>
+
+      {viewing && strokes && (
+        <Viewer title={title} strokes={strokes} wall={wall} ground={groundOf(instruction)} onClose={() => setViewing(false)} />
       )}
-      <DrawingCanvas ref={canvasHandle} instruction={instruction} seed={seed} progressRef={progressRef} />
-      {drawingDone && (
-        <Controls onReroll={handleReroll} onDownload={handleDownload} />
-      )}
-      <Timeline ref={timelineBarRef} progress={timelineProgress} onSeek={handleSeek} />
     </section>
   )
-}
+})

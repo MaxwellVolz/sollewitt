@@ -6,6 +6,7 @@ export const wallDrawing17: DrawingInstruction = {
   description: 'Four-part drawing with a different line direction in each part.',
   year: 1969,
   medium: 'Black pencil',
+  wall: { wide: 2, tall: 5 / 6 },
   steps: [
     {
       type: 'divide',
@@ -17,8 +18,7 @@ export const wallDrawing17: DrawingInstruction = {
         lineKinds: ['horizontal', 'vertical', 'diagonal-left', 'diagonal-right'],
         pickPerCell: 1,
         unique: true,
-        density: { min: 15, max: 30 },
-        strokeWidth: { min: 0.5, max: 1.5 },
+        density: { min: 26, max: 40 },
       },
     },
   ],

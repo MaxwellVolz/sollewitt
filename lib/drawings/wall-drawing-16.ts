@@ -13,7 +13,7 @@ export const wallDrawing16: DrawingInstruction = {
       params: {
         bandWidth: 0.15,
         directions: ['vertical', 'horizontal', 'diagonal-right'],
-        lineDensity: { min: 12, max: 24 },
+        lineDensity: { min: 16, max: 24 },
         bandCount: { min: 2, max: 4 },
       },
     },

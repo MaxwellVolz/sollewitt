@@ -6,11 +6,12 @@ export const wallDrawing138: DrawingInstruction = {
   description: 'Circles and arcs from the midpoints of four sides.',
   year: 1972,
   medium: 'Black pencil',
+  wall: { wide: 1, tall: 1 },
   steps: [
     {
       type: 'midpoint-arcs',
       params: {
-        arcCount: { min: 25, max: 65 },
+        arcCount: { min: 18, max: 37 },
         arcSpacing: 0.03,
       },
     },

@@ -8,23 +8,16 @@ export const wallDrawing295: DrawingInstruction = {
   year: 1976,
   medium: 'White crayon on black wall',
   backgroundColor: '#0e0e0e',
+  wall: { wide: 1, tall: 1 },
   steps: [
     {
       type: 'labelled-shapes',
       params: {
-        kinds: ['rectangle', 'triangle', 'trapezoid', 'parallelogram', 'rhombus', 'hexagon'],
+        kinds: ['circle', 'square', 'triangle', 'rectangle', 'trapezoid', 'parallelogram'],
         color: '#f4f1ea',
         showLabels: false,
         superimposed: true,
-        fillStyle: 'lines',
-        fillColors: ['#f4f1ea'],
-        // Two cross-hatch directions per shape so layered shapes stay
-        // distinguishable when their outlines overlap.
-        hatchAngles: [Math.PI / 4, -Math.PI / 4],
-        hatchSpacing: 14,
-        hatchWidth: 0.7,
-        hatchOpacity: 0.55,
-        lineWidth: 1.6,
+        lineWidth: 6,
       },
     },
   ],

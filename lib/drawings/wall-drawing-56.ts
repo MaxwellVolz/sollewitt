@@ -7,6 +7,7 @@ export const wallDrawing56: DrawingInstruction = {
     'A square is divided horizontally and vertically into four equal parts, each with lines in four directions superimposed progressively.',
   year: 1970,
   medium: 'Black pencil',
+  wall: { wide: 1, tall: 1 },
   steps: [
     {
       type: 'divide',
@@ -17,8 +18,7 @@ export const wallDrawing56: DrawingInstruction = {
       params: {
         lineKinds: ['horizontal', 'vertical', 'diagonal-left', 'diagonal-right'],
         progressive: true,
-        density: { min: 20, max: 35 },
-        strokeWidth: { min: 0.5, max: 1.5 },
+        density: { min: 38, max: 52 },
       },
     },
   ],

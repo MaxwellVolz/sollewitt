@@ -17,8 +17,7 @@ export const wallDrawing11: DrawingInstruction = {
       params: {
         lineKinds: ['horizontal', 'vertical', 'diagonal-left', 'diagonal-right'],
         pickPerCell: 3,
-        density: { min: 30, max: 60 },
-        strokeWidth: { min: 0.5, max: 1.5 },
+        density: { min: 38, max: 52 },
       },
     },
   ],
