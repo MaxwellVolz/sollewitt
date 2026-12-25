@@ -12,7 +12,7 @@ export const wallDrawing85: DrawingInstruction = {
       type: 'combinatorial',
       params: {
         lineKinds: ['horizontal', 'vertical', 'diagonal-left', 'diagonal-right'],
-        density: { min: 18, max: 28 },
+        density: { min: 20, max: 28 },
       },
     },
   ],

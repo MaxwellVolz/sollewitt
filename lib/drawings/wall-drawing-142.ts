@@ -14,7 +14,7 @@ export const wallDrawing142: DrawingInstruction = {
         gridSize: 0.09,
         fillViewport: true,
         wobble: { min: 0.04, max: 0.08 },
-        segmentsPerCell: { min: 4, max: 7 },
+        segmentsPerCell: { min: 2, max: 4 },
       },
     },
   ],

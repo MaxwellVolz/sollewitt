@@ -10,27 +10,30 @@ Instruction-driven generative wall drawings in a spatial web gallery — a tribu
 |---|---|
 | Framework | Next.js 15 (App Router, static export) |
 | Runtime | React 19, TypeScript 5 (strict) |
-| Rendering | HTML Canvas 2D with double-buffered offscreen blits |
-| Animation | Framer Motion + `requestAnimationFrame` driven by stroke index |
+| Rendering | HTML Canvas 2D, strokes generated in resolution-independent wall units |
+| Animation | `requestAnimationFrame`, only while a drawing is in progress |
 | Icons | lucide-react |
-| Font | Space Grotesk (via `next/font`) |
+| Font | Libre Franklin (via `next/font`) |
 
 ## Project Structure
 
 ```
 app/
-  layout.tsx          Root layout with Space Grotesk font
+  layout.tsx          Root layout
   page.tsx            Entry point — renders the Gallery
 
 components/
-  Gallery.tsx         Scrollable gallery of wall sections + footer
-  WallSection.tsx     Full-viewport (100dvh) container per drawing
-  DrawingCanvas.tsx   Canvas with incremental stroke rendering
-  Controls.tsx        Play / Stop / Re-roll / Download (Share on mobile)
-  Timeline.tsx        Stroke-based seekable progress bar
+  Gallery.tsx         Entrance, index, drawings, colophon
+  WallSection.tsx     One drawing with its label and controls
+  Artwork.tsx         Canvases for one drawing
+  Viewer.tsx          Full-screen pinch-zoom view
+  Hero.tsx, Thumb.tsx
 
 lib/
   engine.ts           Seeded stroke generator — turns instructions into geometry
+  paint.ts            Wall proportions and stroke painting
+  player.ts           Draws strokes over time
+  thumbs.ts           Lazy thumbnail queue
   drawings/
     index.ts          Drawing registry
     wall-drawing-*.ts Per-drawing instruction definitions
@@ -53,17 +56,15 @@ Each drawing is a `DrawingInstruction` — a title, description, year, medium, o
 
 ### Playback
 
-Each wall section has a timeline driven by stroke count, not clock time. The 5-second default maps linearly across all strokes. The bar is seekable.
+Drawings start when they come into view and take between two and eight seconds, depending on the number of strokes. The scrubber seeks.
 
-### Re-roll
+### Redraw
 
-Re-rolling generates a new seed, producing a different valid interpretation of the same instruction (varying density, direction selection, stroke weight, and wobble within defined ranges).
+Redrawing generates a new seed, producing a different valid interpretation of the same instruction (varying density, direction selection, stroke weight, and wobble within defined ranges).
 
 ## Implemented Drawings
 
-20 drawings spanning 1969–1973. See [`docs/drawing_instructions.md`](docs/drawing_instructions.md) for full instruction texts.
-
-`#11`, `#16`, `#17`, `#19`, `#38`, `#46`, `#47`, `#56`, `#85`, `#86`, `#87`, `#88`, `#95`, `#130`, `#138`, `#142`, `#154`, `#159`, `#160`
+35 drawings spanning 1969–2005, listed in `lib/drawings/index.ts`. See [`docs/drawing_instructions.md`](docs/drawing_instructions.md) for full instruction texts.
 
 ## Adding a Drawing
 

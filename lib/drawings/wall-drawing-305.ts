@@ -13,9 +13,9 @@ export const wallDrawing305: DrawingInstruction = {
       params: {
         count: 100,
         color: '#1a1a1a',
-        dotRadius: 2.5,
-        labelSize: 9,
-        margin: 0.06,
+        dotRadius: 2.6,
+        labelSize: 7.6,
+        margin: 0.05,
       },
     },
   ],

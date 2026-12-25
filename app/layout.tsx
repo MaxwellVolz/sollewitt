@@ -1,15 +1,20 @@
-import type { Metadata } from 'next'
-import { Space_Grotesk } from 'next/font/google'
+import type { Metadata, Viewport } from 'next'
+import { Libre_Franklin } from 'next/font/google'
 import '@/styles/globals.css'
 
-const spaceGrotesk = Space_Grotesk({
+const franklin = Libre_Franklin({
   subsets: ['latin'],
-  variable: '--font-space-grotesk',
+  variable: '--font-franklin',
 })
 
 export const metadata: Metadata = {
   title: 'Sol LeWitt — Generative Wall Drawings',
   description: 'Instruction-driven generative wall drawings in a spatial web gallery, a tribute to Sol LeWitt.',
+}
+
+export const viewport: Viewport = {
+  themeColor: '#efefed',
+  viewportFit: 'cover',
 }
 
 export default function RootLayout({
@@ -18,7 +23,7 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="en" className={spaceGrotesk.variable}>
+    <html lang="en" className={franklin.variable}>
       <body>{children}</body>
     </html>
   )

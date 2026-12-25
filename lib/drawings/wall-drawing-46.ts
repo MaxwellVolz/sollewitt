@@ -11,10 +11,9 @@ export const wallDrawing46: DrawingInstruction = {
       type: 'wobbly-lines',
       params: {
         direction: 'vertical',
-        count: { min: 30, max: 50 },
-        wobble: { min: 3, max: 5 },
-        segments: { min: 15, max: 30 },
-        strokeWidth: { min: 0.5, max: 1.5 },
+        count: { min: 52, max: 76 },
+        wobble: { min: 0.28, max: 0.42 },
+        segments: { min: 14, max: 26 },
       },
     },
   ],

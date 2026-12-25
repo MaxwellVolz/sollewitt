@@ -23,60 +23,58 @@ function randRange(rand: () => number, range: { min: number; max: number }): num
   return range.min + rand() * (range.max - range.min)
 }
 
+/**
+ * Parallel lines filling a cell at a fixed perpendicular `spacing`. Every
+ * direction uses the same spacing, so a cell of diagonals carries the same
+ * tone as a cell of verticals whatever the cell's proportions.
+ */
 function generateLinesForCell(
   kind: LineKind,
   x: number,
   y: number,
   w: number,
   h: number,
-  count: number,
+  spacing: number,
 ): [number, number][][] {
   const lines: [number, number][][] = []
+  if (kind === 'horizontal' || kind === 'vertical') {
+    const extent = kind === 'horizontal' ? h : w
+    const count = Math.max(1, Math.round(extent / spacing))
+    for (let i = 0; i < count; i++) {
+      const d = ((i + 0.5) / count) * extent
+      lines.push(kind === 'horizontal' ? [[x, y + d], [x + w, y + d]] : [[x + d, y], [x + d, y + h]])
+    }
+    return lines
+  }
+  // 45° lines: sweep an offset k along the edges. A perpendicular gap of
+  // `spacing` is a step of spacing·√2 in k.
+  const count = Math.max(1, Math.round((w + h) / (spacing * Math.SQRT2)))
   for (let i = 0; i < count; i++) {
-    const t = (i + 0.5) / count
-    switch (kind) {
-      case 'horizontal':
-        lines.push([[x, y + t * h], [x + w, y + t * h]])
-        break
-      case 'vertical':
-        lines.push([[x + t * w, y], [x + t * w, y + h]])
-        break
-      case 'diagonal-right': {
-        // Parallel \ lines at 45°. Sweep offset k along the anti-diagonal.
-        // In local coords: ly = lx + k, k ranges from -w to h.
-        // Evenly space count lines across that range.
-        const k = -w + (i + 0.5) / count * (w + h)
-        const lx0 = Math.max(0, -k)
-        const ly0 = Math.max(0, k)
-        const lx1 = Math.min(w, h - k)
-        const ly1 = Math.min(h, w + k)
-        if (lx0 < lx1) {
-          lines.push([[x + lx0, y + ly0], [x + lx1, y + ly1]])
-        }
-        break
-      }
-      case 'diagonal-left': {
-        // Parallel / lines at 45°. Sweep offset k along the diagonal.
-        // In local coords: ly = -lx + k, k ranges from 0 to w + h.
-        const k = (i + 0.5) / count * (w + h)
-        const lx0 = Math.max(0, k - h)
-        const ly0 = Math.min(k, h)
-        const lx1 = Math.min(w, k)
-        const ly1 = Math.max(0, k - w)
-        if (lx0 < lx1) {
-          lines.push([[x + lx0, y + ly0], [x + lx1, y + ly1]])
-        }
-        break
-      }
+    const k = ((i + 0.5) / count) * (w + h)
+    if (kind === 'diagonal-left') {
+      // "/" lines: ly = k - lx
+      const lx0 = Math.max(0, k - h)
+      const lx1 = Math.min(w, k)
+      if (lx0 < lx1) lines.push([[x + lx0, y + k - lx0], [x + lx1, y + k - lx1]])
+    } else {
+      // "\\" lines: ly = lx + (k - w)
+      const lx0 = Math.max(0, w - k)
+      const lx1 = Math.min(w, h + w - k)
+      if (lx0 < lx1) lines.push([[x + lx0, y + lx0 + k - w], [x + lx1, y + lx1 + k - w]])
     }
   }
   return lines
 }
 
+/** Slight pressure variation of a hand-held pencil, without visual noise. */
+function pencil(rand: () => number): { width: number; opacity: number } {
+  return { width: 0.8 + rand() * 0.35, opacity: 0.62 + rand() * 0.26 }
+}
+
 function pushStroke(
   strokes: StrokeElement[],
   path: [number, number][],
-  style: { color: string; width: number; opacity: number; mode?: 'stroke' | 'fill' | 'auto' },
+  style: StrokeElement['style'],
 ): void {
   const order = strokes.length
   strokes.push({ id: order, path, style, drawOrder: order })
@@ -121,7 +119,7 @@ function handleDivideAndLines(
 
   const drawGrid = divideStep.params.drawGrid as boolean | undefined
   if (drawGrid) {
-    const gridStyle = { color: '#222', width: 1.5, opacity: 0.8 }
+    const gridStyle = { color: '#222', width: 1.6, opacity: 0.9 }
     // Vertical dividers
     for (let c = 1; c < cols; c++) {
       pushStroke(strokes, [[c * cellW, 0], [c * cellW, h]], gridStyle)
@@ -144,6 +142,7 @@ function handleDivideAndLines(
   const indices = allKinds.map((_, i) => i)
   const shuffledIndices = unique || progressive ? shuffle(indices, rand) : null
   let cellIndex = 0
+  const spacing = Math.sqrt(cellW * cellH) / randRange(rand, density)
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -166,15 +165,8 @@ function handleDivideAndLines(
       for (const idx of cellIndices) {
         const kind = allKinds[idx]
         const color = colors ? colors[idx % colors.length] : '#222'
-        const count = Math.floor(randRange(rand, density))
-        const lines = generateLinesForCell(kind, x, y, cellW, cellH, count)
-
-        for (const path of lines) {
-          pushStroke(strokes, path, {
-            color,
-            width: 0.5 + rand() * 1,
-            opacity: colors ? 0.6 + rand() * 0.3 : 0.4 + rand() * 0.4,
-          })
+        for (const path of generateLinesForCell(kind, x, y, cellW, cellH, spacing)) {
+          pushStroke(strokes, path, { color, ...pencil(rand) })
         }
       }
     }
@@ -204,43 +196,39 @@ function handleBands(
       const linesInBand = Math.floor(randRange(rand, lineDensity))
 
       if (dir === 'vertical') {
-        const cx = rand() * (w - bandW) + bandW / 2
+        const cx = ((b + rand()) / count) * (w - bandW) + bandW / 2
         for (let i = 0; i < linesInBand; i++) {
           const lx = cx - bandW / 2 + (i + 0.5) / linesInBand * bandW
           pushStroke(strokes, [[lx, 0], [lx, h]], {
             color: '#222',
-            width: 0.5 + rand() * 0.8,
-            opacity: 0.3 + rand() * 0.4,
+            ...pencil(rand),
           })
         }
       } else if (dir === 'horizontal') {
-        const cy = rand() * (h - bandW) + bandW / 2
+        const cy = ((b + rand()) / count) * (h - bandW) + bandW / 2
         for (let i = 0; i < linesInBand; i++) {
           const ly = cy - bandW / 2 + (i + 0.5) / linesInBand * bandW
           pushStroke(strokes, [[0, ly], [w, ly]], {
             color: '#222',
-            width: 0.5 + rand() * 0.8,
-            opacity: 0.3 + rand() * 0.4,
+            ...pencil(rand),
           })
         }
       } else if (dir === 'diagonal-right') {
-        const offset = rand() * (w + h) - h
+        const offset = ((b + 0.15 + rand() * 0.7) / count) * (w + h) - h
         for (let i = 0; i < linesInBand; i++) {
-          const d = (i + 0.5) / linesInBand * bandW - bandW / 2
+          const d = ((i + 0.5) / linesInBand * bandW - bandW / 2) * Math.SQRT2
           pushStroke(strokes, [[offset + d, 0], [offset + d + h, h]], {
             color: '#222',
-            width: 0.5 + rand() * 0.8,
-            opacity: 0.3 + rand() * 0.4,
+            ...pencil(rand),
           })
         }
       } else if (dir === 'diagonal-left') {
-        const offset = rand() * (w + h) - h
+        const offset = ((b + 0.15 + rand() * 0.7) / count) * (w + h) - h
         for (let i = 0; i < linesInBand; i++) {
-          const d = (i + 0.5) / linesInBand * bandW - bandW / 2
+          const d = ((i + 0.5) / linesInBand * bandW - bandW / 2) * Math.SQRT2
           pushStroke(strokes, [[w - offset - d, 0], [w - offset - d - h, h]], {
             color: '#222',
-            width: 0.5 + rand() * 0.8,
-            opacity: 0.3 + rand() * 0.4,
+            ...pencil(rand),
           })
         }
       }
@@ -262,17 +250,19 @@ function handlePegboard(
   const gapRatio = (step.params.gapRatio as number) || 0.2
   const colors = (step.params.colors as string[]) || ['#c23b22']
 
-  const cellSize = cellRatio * Math.min(w, h)
+  const approx = cellRatio * Math.min(w, h)
+  const cols = Math.round(w / approx)
+  const cellSize = w / cols
   const gap = cellSize * gapRatio
   const squareSize = cellSize - gap
-
-  const cols = Math.floor(w / cellSize)
-  const rows = Math.floor(h / cellSize)
+  const rows = Math.round(h / cellSize)
+  // Rows may not divide the height exactly; share the remainder evenly.
+  const rowStep = h / rows
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const x = c * cellSize + gap / 2
-      const y = r * cellSize + gap / 2
+      const y = r * rowStep + (rowStep - squareSize) / 2
       const color = colors[Math.floor(rand() * colors.length)]
 
       // Represent each square as a small filled quad (4-point closed path)
@@ -310,7 +300,8 @@ function handleWobblyLines(
   for (let i = 0; i < lineCount; i++) {
     const x = (i + 0.5) / lineCount * w
     const segments = Math.floor(randRange(rand, segRange))
-    const wobble = randRange(rand, wobbleRange)
+    // Relative to the gap between lines, so neighbours never touch.
+    const wobble = randRange(rand, wobbleRange) * (w / lineCount)
     const path: [number, number][] = []
 
     for (let s = 0; s <= segments; s++) {
@@ -319,11 +310,7 @@ function handleWobblyLines(
       path.push([x + offsetX, t * h])
     }
 
-    pushStroke(strokes, path, {
-      color: '#222',
-      width: 0.5 + rand() * 1,
-      opacity: 0.4 + rand() * 0.4,
-    })
+    pushStroke(strokes, path, { color: '#222', smooth: true, ...pencil(rand), width: 1.2 + rand() * 0.5 })
   }
 }
 
@@ -348,7 +335,7 @@ function handleCombinatorial(
 
   const allKinds = (step.params.lineKinds as LineKind[]) || []
   const density = step.params.density as { min: number; max: number }
-  const layout = (step.params.layout as 'rows' | 'strip') || 'rows'
+  const layout = (step.params.layout as 'rows' | 'strip' | 'grid') || 'rows'
   const colors = step.params.colors as string[] | undefined
 
   // Generate all combinations: singles, pairs, triples, quadruple
@@ -356,6 +343,32 @@ function handleCombinatorial(
   const pairs = getCombinations(allKinds, 2) // 6 combinations
   const triples = getCombinations(allKinds, 3) // 4 combinations
   const quadruple = getCombinations(allKinds, 4) // 1 combination
+
+  // One spacing for the whole wall: tone then depends only on how many
+  // directions are superimposed, which is the point of these works.
+  const spacing = Math.sqrt((w * h) / 15) / randRange(rand, density)
+
+  if (layout === 'grid') {
+    // Fifteen equal parts (#47): 5×3 on a wide wall, 3×5 on a tall one.
+    const cols = w >= h ? 5 : 3
+    const gridRows = 15 / cols
+    const cw = w / cols
+    const ch = h / gridRows
+    const all = [...singles, ...pairs, ...triples, ...quadruple]
+    shuffle(all, rand).forEach((kinds, i) => {
+      const x = (i % cols) * cw
+      const y = Math.floor(i / cols) * ch
+      for (const kind of kinds) {
+        for (const path of generateLinesForCell(kind, x, y, cw, ch, spacing)) {
+          pushStroke(strokes, path, { color: '#222', ...pencil(rand) })
+        }
+      }
+    })
+    const divider = { color: '#222', width: 1.6, opacity: 0.9 }
+    for (let c = 1; c < cols; c++) pushStroke(strokes, [[c * cw, 0], [c * cw, h]], divider)
+    for (let r = 1; r < gridRows; r++) pushStroke(strokes, [[0, r * ch], [w, r * ch]], divider)
+    return
+  }
 
   if (layout === 'strip') {
     // Single horizontal strip of 15 vertical columns, one combination per
@@ -368,14 +381,8 @@ function handleCombinatorial(
       const cellKinds = all[c]
       const colColor = colors ? colors[c % colors.length] : '#222'
       for (const kind of cellKinds) {
-        const count = Math.floor(randRange(rand, density))
-        const lines = generateLinesForCell(kind, x, 0, cellW, h, count)
-        for (const path of lines) {
-          pushStroke(strokes, path, {
-            color: colColor,
-            width: 0.5 + rand() * 1,
-            opacity: 0.45 + rand() * 0.4,
-          })
+        for (const path of generateLinesForCell(kind, x, 0, cellW, h, spacing)) {
+          pushStroke(strokes, path, { color: colColor, ...pencil(rand), width: 1.3 })
         }
       }
     }
@@ -403,15 +410,8 @@ function handleCombinatorial(
       const cellKinds = row.combinations[c] || []
 
       for (const kind of cellKinds) {
-        const count = Math.floor(randRange(rand, density))
-        const lines = generateLinesForCell(kind, x, y, cellW, rowHeight, count)
-
-        for (const path of lines) {
-          pushStroke(strokes, path, {
-            color: '#222',
-            width: 0.5 + rand() * 1,
-            opacity: 0.4 + rand() * 0.4,
-          })
+        for (const path of generateLinesForCell(kind, x, y, cellW, rowHeight, spacing)) {
+          pushStroke(strokes, path, { color: '#222', ...pencil(rand) })
         }
       }
     }
@@ -494,7 +494,7 @@ function handleGridWobbly(
 
   // Draw grid lines if requested
   if (drawGrid) {
-    const gridStyle = { color: '#ccc', width: 0.5, opacity: 0.5 }
+    const gridStyle = { color: '#222', width: 0.6, opacity: 0.28 }
     for (let c = 0; c <= cols; c++) {
       pushStroke(strokes, [[c * cellW, 0], [c * cellW, rows * cellH]], gridStyle)
     }
@@ -571,8 +571,8 @@ function handleGridWobbly(
         if (path.length > 1) {
           pushStroke(strokes, path, {
             color: '#222',
-            width: 0.5 + rand() * 0.8,
-            opacity: 0.4 + rand() * 0.4,
+            smooth: true,
+            ...pencil(rand),
           })
         }
       }
@@ -624,7 +624,7 @@ function handleCombinatorialWobbly(
         const t = (i + 0.5) / lineCount
         const lineX = x + t * colWidth
         const segments = Math.floor(randRange(rand, segRange))
-        const wobble = randRange(rand, wobbleRange) * w
+        const wobble = randRange(rand, wobbleRange) * colWidth
         const path: [number, number][] = []
 
         for (let s = 0; s <= segments; s++) {
@@ -635,8 +635,9 @@ function handleCombinatorialWobbly(
 
         pushStroke(strokes, path, {
           color,
-          width: 0.5 + rand() * 1,
-          opacity: 0.5 + rand() * 0.4,
+          smooth: true,
+          ...pencil(rand),
+          width: 1.1 + rand() * 0.4,
         })
       }
     }
@@ -657,7 +658,7 @@ function handleGridAndArcs(
   const arcCountRange = step.params.arcCount as { min: number; max: number }
   const arcSpacingRatio = (step.params.arcSpacing as number) || 0.03
 
-  const gridSize = gridRatio * Math.min(w, h)
+  const gridSize = Math.min(w, h) / Math.round(1 / gridRatio)
   const arcSpacing = arcSpacingRatio * Math.min(w, h)
   const arcCount = Math.floor(randRange(rand, arcCountRange))
 
@@ -682,8 +683,8 @@ function handleGridAndArcs(
     { x: 0, y: h, startAngle: 3 * Math.PI / 2, endAngle: 2 * Math.PI }, // bottom-left
   ]
 
-  const arcStyle = { color: '#222', width: 0.8, opacity: 0.5 }
-  const segments = 32 // segments per arc for smoothness
+  const arcStyle = { color: '#222' }
+  const segments = 72 // segments per arc for smoothness
 
   for (const corner of corners) {
     for (let i = 1; i <= arcCount; i++) {
@@ -699,8 +700,7 @@ function handleGridAndArcs(
 
       pushStroke(strokes, path, {
         ...arcStyle,
-        width: 0.5 + rand() * 0.5,
-        opacity: 0.4 + rand() * 0.3,
+        ...pencil(rand),
       })
     }
   }
@@ -722,8 +722,8 @@ function handleMidpointArcs(
   const arcSpacing = arcSpacingRatio * Math.min(w, h)
   const arcCount = Math.floor(randRange(rand, arcCountRange))
 
-  const arcStyle = { color: '#222', width: 0.8, opacity: 0.5 }
-  const segments = 48
+  const arcStyle = { color: '#222' }
+  const segments = 96
 
   // Midpoints of four sides with their sweep angles (into the canvas)
   const midpoints: { x: number; y: number; startAngle: number; endAngle: number }[] = [
@@ -747,8 +747,7 @@ function handleMidpointArcs(
 
       pushStroke(strokes, path, {
         ...arcStyle,
-        width: 0.5 + rand() * 0.5,
-        opacity: 0.4 + rand() * 0.3,
+        ...pencil(rand),
       })
     }
   }
@@ -800,7 +799,7 @@ function handleProgressiveWobblyGrid(
     pushStroke(strokes, [[0, r * gridH], [totalW, r * gridH]], gridStyle)
   }
 
-  const lineStyle = { color: '#222', width: 0.5, opacity: 0.5 }
+  const lineStyle = { color: '#222', smooth: true }
 
   // Vertical wobbly lines — column c (0-indexed from left) has (c+1) lines
   for (let c = 0; c < cols; c++) {
@@ -811,7 +810,7 @@ function handleProgressiveWobblyGrid(
       const t = (i + 0.5) / lineCount
       const x = colX + t * gridW
       const segments = rows * Math.floor(randRange(rand, segPerCellRange))
-      const wobble = randRange(rand, wobbleRange) * gridW
+      const wobble = Math.min(randRange(rand, wobbleRange), 0.4 / lineCount) * gridW
       const path: [number, number][] = []
 
       for (let s = 0; s <= segments; s++) {
@@ -822,8 +821,7 @@ function handleProgressiveWobblyGrid(
 
       pushStroke(strokes, path, {
         ...lineStyle,
-        width: 0.5 + rand() * 0.8,
-        opacity: 0.4 + rand() * 0.4,
+        ...pencil(rand),
       })
     }
   }
@@ -839,7 +837,7 @@ function handleProgressiveWobblyGrid(
       const t = (i + 0.5) / lineCount
       const y = rowY + t * gridH
       const segments = cols * Math.floor(randRange(rand, segPerCellRange))
-      const wobble = randRange(rand, wobbleRange) * gridH
+      const wobble = Math.min(randRange(rand, wobbleRange), 0.4 / lineCount) * gridH
       const path: [number, number][] = []
 
       for (let s = 0; s <= segments; s++) {
@@ -850,8 +848,7 @@ function handleProgressiveWobblyGrid(
 
       pushStroke(strokes, path, {
         ...lineStyle,
-        width: 0.5 + rand() * 0.8,
-        opacity: 0.4 + rand() * 0.4,
+        ...pencil(rand),
       })
     }
   }
@@ -876,22 +873,20 @@ function handleSquareAndLine(
   if (!step) return
 
   const squareColor = (step.params.squareColor as string) || '#222'
-  const squareWidth = resolveRange(rand, step.params.squareWidth) || 2
-  const squareOpacity = resolveRange(rand, step.params.squareOpacity) || 1
-  const lines = (step.params.lines as { from: [unknown, unknown]; to: [unknown, unknown]; color: string; width: unknown; opacity?: unknown; length?: unknown; centered?: boolean }[]) || []
+  // One crayon weight for the whole drawing, as a share of the wall.
+  const weight = (resolveRange(rand, step.params.weight) || 0.02) * Math.min(w, h)
+  const lines = (step.params.lines as { from: [unknown, unknown]; to: [unknown, unknown]; color: string; length?: unknown; centered?: boolean }[]) || []
 
   // Center a square that fits within the canvas with some margin
-  const margin = 0.1 * Math.min(w, h)
+  const margin = 0.12 * Math.min(w, h)
   const size = Math.min(w, h) - margin * 2
   const ox = (w - size) / 2
   const oy = (h - size) / 2
 
-  // Draw square outline as 4 edges
-  const sq = { color: squareColor, width: squareWidth, opacity: squareOpacity }
-  pushStroke(strokes, [[ox, oy], [ox + size, oy]], sq)                       // top
-  pushStroke(strokes, [[ox + size, oy], [ox + size, oy + size]], sq)         // right
-  pushStroke(strokes, [[ox + size, oy + size], [ox, oy + size]], sq)         // bottom
-  pushStroke(strokes, [[ox, oy + size], [ox, oy]], sq)                       // left
+  // A single mitred outline, so the corners meet cleanly.
+  pushStroke(strokes, [[ox, oy], [ox + size, oy], [ox + size, oy + size], [ox, oy + size], [ox, oy]], {
+    color: squareColor, width: weight, opacity: 1, mode: 'stroke', cap: 'butt',
+  })
 
   // Draw lines (coordinates are normalized 0-1 relative to the square, support ranges)
   for (const line of lines) {
@@ -932,8 +927,9 @@ function handleSquareAndLine(
       [ox + endX * size, oy + endY * size],
     ], {
       color: line.color || '#c23b22',
-      width: resolveRange(rand, line.width) || 2,
-      opacity: resolveRange(rand, line.opacity) || 1,
+      width: weight,
+      opacity: 1,
+      cap: 'butt',
     })
   }
 }
@@ -1015,10 +1011,10 @@ function handleRandomWobbly(
   // visually rather than blocked by color.
   const order: number[] = []
   for (let i = 0; i < count; i++) order.push(i)
-  shuffle(order, rand)
+  const mixed = shuffle(order, rand)
 
   for (let i = 0; i < count; i++) {
-    const color = colors[order[i] % colors.length]
+    const color = colors[mixed[i] % colors.length]
     const cx = rand() * w
     const cy = rand() * h
     const angle = rand() * Math.PI * 2
@@ -1047,6 +1043,7 @@ function handleRandomWobbly(
 
     pushStroke(strokes, path, {
       color,
+      smooth: true,
       width: randRange(rand, widthRange),
       opacity: randRange(rand, opacityRange),
     })
@@ -1077,11 +1074,6 @@ function handleCircleScatter(
   const cx0 = w / 2
   const cy0 = h / 2
   const radius = (Math.min(w, h) / 2) * circleFraction
-  // Place each line's center inside an inner circle small enough that the
-  // line endpoints are guaranteed to land inside the outer (visible) circle.
-  const maxLength = lengthRange.max * radius * 2
-  const innerRadius = Math.max(0, radius - maxLength / 2)
-
   if (drawBoundary) {
     // Approximate the boundary circle with a many-segment polyline.
     const segs = 96
@@ -1090,20 +1082,25 @@ function handleCircleScatter(
       const a = (i / segs) * Math.PI * 2
       path.push([cx0 + radius * Math.cos(a), cy0 + radius * Math.sin(a)])
     }
-    pushStroke(strokes, path, { color, width: 1.5, opacity: 0.85 })
+    pushStroke(strokes, path, { color, width: 1.5, opacity: 0.85, mode: 'stroke' })
   }
 
   for (let i = 0; i < count; i++) {
-    // Sqrt-uniform polar sample → uniform area distribution inside circle.
-    const r = Math.sqrt(rand()) * innerRadius
-    const theta = rand() * Math.PI * 2
-    const cx = cx0 + r * Math.cos(theta)
-    const cy = cy0 + r * Math.sin(theta)
-
-    const orient = rand() * Math.PI * 2
-    const length = randRange(rand, lengthRange) * radius * 2
-    const dx = Math.cos(orient)
-    const dy = Math.sin(orient)
+    // Sqrt-uniform polar sample → uniform area distribution. Resample until
+    // both ends fall inside, so the drawing fills right up to the circle.
+    let cx = cx0, cy = cy0, dx = 1, dy = 0, length = 0
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const r = Math.sqrt(rand()) * radius
+      const theta = rand() * Math.PI * 2
+      cx = cx0 + r * Math.cos(theta)
+      cy = cy0 + r * Math.sin(theta)
+      const orient = rand() * Math.PI * 2
+      length = randRange(rand, lengthRange) * radius * 2
+      dx = Math.cos(orient)
+      dy = Math.sin(orient)
+      const ax = cx - cx0, ay = cy - cy0, hx = dx * length / 2, hy = dy * length / 2
+      if (Math.hypot(ax + hx, ay + hy) < radius && Math.hypot(ax - hx, ay - hy) < radius) break
+    }
     const x0 = cx - dx * length / 2
     const y0 = cy - dy * length / 2
 
@@ -1128,6 +1125,7 @@ function handleCircleScatter(
 
     pushStroke(strokes, path, {
       color,
+      smooth: !isStraight,
       width: randRange(rand, widthRange),
       opacity: randRange(rand, opacityRange),
     })
@@ -1148,7 +1146,8 @@ function handleImitativeBands(
   const verticalStep = (step.params.verticalStep as number) ?? 0.018
   const initialWobble = (step.params.initialWobble as number) ?? 0.04
   const driftAmount = (step.params.driftAmount as number) ?? 0.0035
-  const segmentsPerLine = (step.params.segmentsPerLine as number) ?? 80
+  // Same rhythm on any wall: control points follow the wall's proportions.
+  const segmentsPerLine = Math.max(8, Math.round(((step.params.segmentsPerLine as number) ?? 24) * (w / h)))
   const widthRange = step.params.strokeWidth as { min: number; max: number }
   const opacityRange = step.params.opacity as { min: number; max: number }
   const startY = (step.params.startY as number) ?? 0.04
@@ -1175,6 +1174,7 @@ function handleImitativeBands(
   // Emit the first line.
   pushStroke(strokes, prevPath, {
     color: colorAt(0),
+      smooth: true,
     width: randRange(rand, widthRange),
     opacity: randRange(rand, opacityRange),
   })
@@ -1196,6 +1196,7 @@ function handleImitativeBands(
 
     pushStroke(strokes, newPath, {
       color: colorAt(i),
+      smooth: true,
       width: randRange(rand, widthRange),
       opacity: randRange(rand, opacityRange),
     })
@@ -1219,23 +1220,17 @@ function handleSolidBands(
   const allSteps = instruction.steps.filter((s) => s.type === 'solid-bands')
   if (allSteps.length === 0) return
 
-  // Pick a single shared band thickness (in pixels) once per drawing when any
-  // step opts in via bandThicknessFrac or bandThicknessFracRange. All steps
-  // then use this same thickness, so #630's horizontal top bands and vertical
-  // bottom bands have identical pixel widths — matching LeWitt's "8-inch
-  // bands" rule that applies equally to both halves.
+  // One shared band thickness, chosen as a whole number of bands so no band
+  // is ever cut off at the edge of the wall (#630, #631).
   let sharedBandPx: number | null = null
   for (const s of allSteps) {
-    const range = s.params.bandThicknessFracRange as { min: number; max: number } | undefined
-    if (range) {
-      sharedBandPx = (range.min + rand() * (range.max - range.min)) * w
-      break
-    }
-    const fixed = s.params.bandThicknessFrac as number | undefined
-    if (fixed != null) {
-      sharedBandPx = fixed * w
-      break
-    }
+    const choices = s.params.bandsPerRegion as number[] | undefined
+    if (!choices) continue
+    const n = choices[Math.floor(rand() * choices.length)]
+    const regionH = ((s.params.region as { h?: number } | undefined)?.h ?? 1) * h
+    const dir = s.params.direction as string
+    sharedBandPx = dir.startsWith('diagonal') ? (w + h) / Math.SQRT2 / n : regionH / n
+    break
   }
 
   const emitRect = (path: [number, number][], color: string) => {
@@ -1332,7 +1327,7 @@ function handleSolidBands(
     if (direction === 'horizontal') {
       const bandH = sharedBandPx ?? (rh / bandCountFallback)
       const bandCount = sharedBandPx != null
-        ? Math.max(1, Math.ceil(rh / bandH))
+        ? Math.max(1, Math.round(rh / bandH))
         : bandCountFallback
       for (let i = 0; i < bandCount; i++) {
         const y0 = ry + i * bandH
@@ -1344,7 +1339,7 @@ function handleSolidBands(
     } else if (direction === 'vertical') {
       const bandW = sharedBandPx ?? (rw / bandCountFallback)
       const bandCount = sharedBandPx != null
-        ? Math.max(1, Math.ceil(rw / bandW))
+        ? Math.max(1, Math.round(rw / bandW))
         : bandCountFallback
       for (let i = 0; i < bandCount; i++) {
         const x0 = rx + i * bandW
@@ -1367,7 +1362,7 @@ function handleSolidBands(
       const diagBandSpan = sharedBandPx != null ? sharedBandPx * Math.SQRT2 : null
       const bandSpan = diagBandSpan ?? (totalSpan / bandCountFallback)
       const bandCount = diagBandSpan != null
-        ? Math.max(1, Math.ceil(totalSpan / bandSpan))
+        ? Math.max(1, Math.round(totalSpan / bandSpan))
         : bandCountFallback
       for (let i = 0; i < bandCount; i++) {
         const c = orderedColors[i % orderedColors.length]
@@ -1459,14 +1454,24 @@ function handleLinesToGridPoints(
   const lineWidth = (step.params.lineWidth as number) ?? 0.7
   const drawDividers = panels.length > 1
 
+  // Four walls hang two by two, each keeping sensible proportions.
   const numPanels = panels.length
-  const panelW = w / numPanels
+  const panelCols = numPanels > 1 ? 2 : 1
+  const panelRows = Math.ceil(numPanels / panelCols)
+  const gutter = drawDividers ? 0.022 * Math.min(w, h) : 0
+  const pw = (w - gutter * (panelCols - 1)) / panelCols
+  const ph = (h - gutter * (panelRows - 1)) / panelRows
+
+  if (drawDividers) {
+    const gap = { color: (step.params.gutterColor as string) || '#ffffff', width: 0, opacity: 1, mode: 'fill' as const }
+    pushStroke(strokes, [[pw, 0], [pw + gutter, 0], [pw + gutter, h], [pw, h]], gap)
+    pushStroke(strokes, [[0, ph], [w, ph], [w, ph + gutter], [0, ph + gutter]], gap)
+  }
 
   for (let p = 0; p < numPanels; p++) {
     const panel = panels[p]
-    const px0 = p * panelW
-    const pw = panelW
-    const ph = h
+    const px0 = (p % panelCols) * (pw + gutter)
+    const py0 = Math.floor(p / panelCols) * (ph + gutter)
 
     const cellSize = gridSize * Math.min(pw, ph)
     const cols = Math.max(2, Math.floor(pw / cellSize))
@@ -1476,33 +1481,25 @@ function handleLinesToGridPoints(
 
     if (drawGrid) {
       for (let gx = 0; gx <= cols; gx++) {
-        pushStroke(strokes, [[px0 + gx * stepX, 0], [px0 + gx * stepX, ph]], {
+        pushStroke(strokes, [[px0 + gx * stepX, py0], [px0 + gx * stepX, py0 + ph]], {
           color,
-          width: 0.35,
-          opacity: 0.2,
+          width: 0.6,
+          opacity: 0.22,
         })
       }
       for (let gy = 0; gy <= rows; gy++) {
-        pushStroke(strokes, [[px0, gy * stepY], [px0 + pw, gy * stepY]], {
+        pushStroke(strokes, [[px0, py0 + gy * stepY], [px0 + pw, py0 + gy * stepY]], {
           color,
-          width: 0.35,
-          opacity: 0.2,
+          width: 0.6,
+          opacity: 0.22,
         })
       }
-    }
-
-    if (drawDividers && p > 0) {
-      pushStroke(strokes, [[px0, 0], [px0, h]], {
-        color,
-        width: 1,
-        opacity: 0.5,
-      })
     }
 
     const gridPoints: [number, number][] = []
     for (let gy = 0; gy <= rows; gy++) {
       for (let gx = 0; gx <= cols; gx++) {
-        gridPoints.push([px0 + gx * stepX, gy * stepY])
+        gridPoints.push([px0 + gx * stepX, py0 + gy * stepY])
       }
     }
 
@@ -1510,20 +1507,20 @@ function handleLinesToGridPoints(
     for (const anchorType of panel.anchors) {
       const anchors: [number, number][] = []
       if (anchorType === 'center') {
-        anchors.push([px0 + pw / 2, ph / 2])
+        anchors.push([px0 + pw / 2, py0 + ph / 2])
       } else if (anchorType === 'side-midpoints') {
         anchors.push(
-          [px0 + pw / 2, 0],
-          [px0 + pw, ph / 2],
-          [px0 + pw / 2, ph],
-          [px0, ph / 2],
+          [px0 + pw / 2, py0],
+          [px0 + pw, py0 + ph / 2],
+          [px0 + pw / 2, py0 + ph],
+          [px0, py0 + ph / 2],
         )
       } else if (anchorType === 'corners') {
         anchors.push(
-          [px0, 0],
-          [px0 + pw, 0],
-          [px0 + pw, ph],
-          [px0, ph],
+          [px0, py0],
+          [px0 + pw, py0],
+          [px0 + pw, py0 + ph],
+          [px0, py0 + ph],
         )
       }
 
@@ -1547,7 +1544,7 @@ function handleLinesToGridPoints(
 
 // --- Labelled shapes (#237, #238, #274, #295) ---
 
-type ShapeKind = 'trapezoid' | 'parallelogram' | 'triangle' | 'rectangle' | 'rhombus' | 'pentagon' | 'hexagon' | 'square'
+type ShapeKind = 'circle' | 'trapezoid' | 'parallelogram' | 'triangle' | 'rectangle' | 'rhombus' | 'pentagon' | 'hexagon' | 'square'
 
 // Single-letter codes for construction-line labels (LeWitt #274 documentation
 // mode). Each line on the wall reads as e.g. "R12" — rectangle, group 1, line 2.
@@ -1560,6 +1557,7 @@ const SHAPE_LETTERS: Record<ShapeKind, string> = {
   pentagon: 'G',
   hexagon: 'H',
   square: 'S',
+  circle: 'C',
 }
 
 // LeWitt's geometric lexicon: each wall has nine reference points — four
@@ -1612,6 +1610,12 @@ function generateShape(
   const points: [number, number][] = []
   const r = size / 2
   switch (kind) {
+    case 'circle':
+      for (let i = 0; i < 96; i++) {
+        const a = (i / 96) * Math.PI * 2
+        points.push([cx + r * Math.cos(a), cy + r * Math.sin(a)])
+      }
+      break
     case 'square':
       points.push([cx - r, cy - r], [cx + r, cy - r], [cx + r, cy + r], [cx - r, cy + r])
       break
@@ -1657,19 +1661,49 @@ function generateShape(
   return points
 }
 
-function locationLabel(rand: () => number): string {
-  const fragments = [
-    'centered on the wall',
-    'in the upper left quadrant',
-    'in the upper right quadrant',
-    'in the lower left quadrant',
-    'in the lower right quadrant',
-    'between the center and the upper edge',
-    'between the center and the lower edge',
-    'between the center and the left edge',
-    'between the center and the right edge',
-  ]
-  return fragments[Math.floor(rand() * fragments.length)]
+// Single-figure works (#237, #238): the proportions the instruction gives,
+// and a location that is genuinely constructed, not just captioned.
+const LOCATIONS: Array<{ a: [number, number]; b: [number, number]; text: string }> = [
+  { a: [0, 0], b: [1, 1], text: 'the upper left corner and the lower right corner' },
+  { a: [0, 0.5], b: [0.5, 0.75], text: 'the midpoint of the left side and a point below the center' },
+  { a: [1, 0.5], b: [0.5, 0.75], text: 'the midpoint of the right side and a point below the center' },
+  { a: [0, 0.25], b: [0.5, 0.5], text: 'a point on the left side and the center' },
+  { a: [1, 0.25], b: [0.5, 0.5], text: 'a point on the right side and the center' },
+]
+
+function locatedFigure(
+  kind: ShapeKind,
+  rand: () => number,
+  w: number,
+  h: number,
+): { path: [number, number][]; axis: [number, number][]; caption: string[] } {
+  const loc = LOCATIONS[Math.floor(rand() * LOCATIONS.length)]
+  const cx = ((loc.a[0] + loc.b[0]) / 2) * w
+  const cy = ((loc.a[1] + loc.b[1]) / 2) * h
+  const u = Math.min(w, h)
+  let pts: [number, number][]
+  if (kind === 'trapezoid') {
+    // top : bottom : left = 1 : 2 : 1.5
+    const top = 0.17 * u
+    const inset = top * (0.1 + rand() * 0.8)
+    const ht = Math.sqrt((1.5 * top) ** 2 - inset ** 2)
+    pts = [[inset - top, -ht / 2], [inset, -ht / 2], [top, ht / 2], [-top, ht / 2]]
+  } else {
+    // top : side = 2.5 : 1
+    const side = 0.15 * u
+    const angle = (50 + rand() * 25) * (Math.PI / 180)
+    const dx = (side * Math.cos(angle)) / 2
+    const dy = (side * Math.sin(angle)) / 2
+    const half = 1.25 * side
+    pts = [[dx - half, -dy], [dx + half, -dy], [half - dx, dy], [-half - dx, dy]]
+  }
+  const path = pts.map(([x, y]) => [cx + x, cy + y] as [number, number])
+  path.push(path[0])
+  return {
+    path,
+    axis: [[loc.a[0] * w, loc.a[1] * h], [loc.b[0] * w, loc.b[1] * h]],
+    caption: [`A ${kind} centered halfway between`, loc.text],
+  }
 }
 
 // Scanline hatch fill for a polygon. Returns line segments inside the polygon
@@ -1767,7 +1801,37 @@ function handleLabelledShapes(
   const constructionOpacity = (step.params.constructionOpacity as number | undefined) ?? 0.42
   const constructionLabelSize = (step.params.constructionLabelSize as number | undefined) ?? 10
 
+  if (step.params.located) {
+    const fig = locatedFigure(kinds[0], rand, w, h)
+    const guide = { color, width: 0.7, opacity: 0.4 }
+    pushStroke(strokes, [[0, 0], [w, h]], guide)
+    pushStroke(strokes, [[w, 0], [0, h]], guide)
+    pushStroke(strokes, [[w / 2, 0], [w / 2, h]], guide)
+    pushStroke(strokes, [[0, h / 2], [w, h / 2]], guide)
+    pushStroke(strokes, fig.axis, { ...guide, width: 1.4, opacity: 0.9 })
+    pushStroke(strokes, fig.path, { color, width: lineWidth, opacity: 1, mode: 'stroke' })
+    if (showLabels) {
+      const bottom = Math.max(...fig.path.map((p) => p[1]))
+      // Anchor the caption away from the nearer edge so it always fits.
+      const mid = (fig.axis[0][0] + fig.axis[1][0]) / 2
+      const align = mid < w * 0.45 ? 'left' : mid > w * 0.55 ? 'right' : 'center'
+      const tx = align === 'left' ? w * 0.05 : align === 'right' ? w * 0.95 : w / 2
+      // Keep the construction lines from running through the words.
+      const tw = Math.max(...fig.caption.map((l) => l.length)) * labelSize * 0.5
+      const bx = align === 'left' ? tx : align === 'right' ? tx - tw : tx - tw / 2
+      const by = bottom + labelSize * 0.95
+      const bh = labelSize * 2.8
+      pushStroke(strokes, [[bx - 6, by], [bx + tw + 6, by], [bx + tw + 6, by + bh], [bx - 6, by + bh]], {
+        color: '#ffffff', width: 0, opacity: 1, mode: 'fill',
+      })
+      fig.caption.forEach((line, i) =>
+        pushText(strokes, [tx, bottom + labelSize * (1.7 + i * 1.3)], line, labelSize, labelColor, 1, align))
+    }
+    return
+  }
+
   const count = kinds.length
+  const codes: [number, number][] = []
 
   for (let i = 0; i < count; i++) {
     let cx: number
@@ -1778,9 +1842,9 @@ function handleLabelledShapes(
       // All shapes share the wall center; size them so overlaps read.
       cx = w / 2
       cy = h / 2
-      shapeSize = Math.min(w, h) * 0.7
+      shapeSize = Math.min(w, h) * 0.76
     } else {
-      const cols = count <= 1 ? 1 : count <= 4 ? 2 : 3
+      const cols = count <= 1 ? 1 : count <= 4 || h > w ? 2 : 3
       const cellW = w / cols
       const cellH = h / Math.ceil(count / cols)
       const c = i % cols
@@ -1790,7 +1854,16 @@ function handleLabelledShapes(
       shapeSize = Math.min(cellW, cellH) * 0.55
     }
 
-    const path = generateShape(kinds[i], rand, cx, cy, shapeSize)
+    // Scale each figure to its allotted box, so none can leave its place.
+    const raw = generateShape(kinds[i], rand, 0, 0, shapeSize)
+    const xs = raw.map((p) => p[0])
+    const ys = raw.map((p) => p[1])
+    const bw = Math.max(...xs) - Math.min(...xs)
+    const bh = Math.max(...ys) - Math.min(...ys)
+    const fit = shapeSize / Math.max(bw, bh)
+    const mx = (Math.max(...xs) + Math.min(...xs)) / 2
+    const my = (Math.max(...ys) + Math.min(...ys)) / 2
+    const path = raw.map(([x, y]) => [cx + (x - mx) * fit, cy + (y - my) * fit] as [number, number])
     const fillColor = fillColors[i % fillColors.length]
 
     // Emit construction lines per shape FIRST so they sit underneath the
@@ -1810,9 +1883,16 @@ function handleLabelledShapes(
           })
           // Label at a randomized t along the line — staggered placements
           // keep adjacent labels from stacking on top of each other.
-          const t = 0.18 + rand() * 0.55
-          const lx = a[0] + (b[0] - a[0]) * t
-          const ly = a[1] + (b[1] - a[1]) * t
+          let lx = 0
+          let ly = 0
+          for (let attempt = 0; attempt < 12; attempt++) {
+            const t = 0.1 + rand() * 0.75
+            lx = a[0] + (b[0] - a[0]) * t
+            ly = a[1] + (b[1] - a[1]) * t
+            const inWall = lx > 24 && lx < w - 24 && ly > 14 && ly < h - 14
+            if (inWall && codes.every(([x, y]) => Math.abs(x - lx) > 38 || Math.abs(y - ly) > 18)) break
+          }
+          codes.push([lx, ly])
           pushText(
             strokes,
             [lx, ly],
@@ -1840,18 +1920,6 @@ function handleLabelledShapes(
       pushStroke(strokes, path, { color, width: lineWidth, opacity: 0.9, mode: 'stroke' })
     } else {
       pushStroke(strokes, path, { color, width: lineWidth, opacity: 0.9 })
-    }
-
-    if (showLabels) {
-      pushText(
-        strokes,
-        [cx, cy + shapeSize / 2 + labelSize * 1.4],
-        kinds[i].toUpperCase() + ' ' + locationLabel(rand),
-        labelSize,
-        labelColor,
-        0.7,
-        'center',
-      )
     }
   }
 }
@@ -1961,7 +2029,16 @@ function handleLabelledPoints(
     ;[lex[i], lex[j]] = [lex[j], lex[i]]
   }
 
-  const picked = lex.slice(0, Math.min(count, lex.length))
+  // Many constructions land on the same spot. Keep points apart so each one
+  // has room for its sentence; relax the distance only if we run short.
+  const picked: Construction[] = []
+  for (let gap = 0.075; picked.length < count && gap > 0.01; gap *= 0.85) {
+    for (const c of lex) {
+      if (picked.length >= count) break
+      const clear = picked.every((q) => Math.hypot((q.rx - c.rx) * w, (q.ry - c.ry) * h) > gap * Math.min(w, h))
+      if (clear) picked.push(c)
+    }
+  }
   // Sort spatially so #1 is the top-left-most point and #100 is the bottom-
   // right-most. Sequential numbering follows reading order, which matches the
   // top-to-bottom timeline reveal and lets viewers trace the points easily.
@@ -1973,144 +2050,62 @@ function handleLabelledPoints(
   const yRange = (1 - 2 * margin) * h
 
   type Box = { x0: number; y0: number; x1: number; y1: number }
-  const charW = labelSize * 0.52
-  const lineH = labelSize * 1.2
-  const dotPad = dotRadius + 4
+  const lineH = labelSize * 1.12
+  const maxChars = 25
+  const pad = dotRadius + 3
 
-  // Pre-compute every dot position and prefix the description with its
-  // spatial number ("#42 halfway between..."). Pre-computing every dot box
-  // upfront lets each label avoid every dot — not just labels placed so far —
-  // so a label can never end up drawn on top of an unrelated dot it would
-  // otherwise meet later in the loop.
-  type Point = { x: number; y: number; text: string; lw: number; dotBox: Box }
-  const points: Point[] = picked.map((p, i) => {
-    const x = xMin + p.rx * xRange
-    const y = yMin + p.ry * yRange
-    const text = `#${i + 1} ${p.name}`
+  const wrap = (text: string): string[] => {
+    const out: string[] = ['']
+    for (const word of text.split(' ')) {
+      const cur = out[out.length - 1]
+      if (cur && cur.length + word.length + 1 > maxChars) out.push(word)
+      else out[out.length - 1] = cur ? `${cur} ${word}` : word
+    }
+    return out
+  }
+
+  const points = picked.map((p, i) => {
+    const lines = wrap(`${i + 1} ${p.name}`)
     return {
-      x,
-      y,
-      text,
-      lw: text.length * charW,
-      dotBox: {
-        x0: x - dotRadius - 2,
-        y0: y - dotRadius - 2,
-        x1: x + dotRadius + 2,
-        y1: y + dotRadius + 2,
-      },
+      x: xMin + p.rx * xRange,
+      y: yMin + p.ry * yRange,
+      lines,
+      lw: Math.max(...lines.map((l) => l.length)) * labelSize * 0.5,
+      lh: lines.length * lineH,
     }
   })
 
-  // occupied seeds with every dot box, then accumulates label boxes as we
-  // place them. Labels avoid both.
-  const occupied: Box[] = points.map((pp) => pp.dotBox)
+  // Labels avoid every dot and every label placed before them.
+  const occupied: Box[] = points.map((p) => ({ x0: p.x - pad, y0: p.y - pad, x1: p.x + pad, y1: p.y + pad }))
 
-  for (const pp of points) {
-    pushStroke(strokes, [
-      [pp.x - dotRadius, pp.y - dotRadius],
-      [pp.x + dotRadius, pp.y - dotRadius],
-      [pp.x + dotRadius, pp.y + dotRadius],
-      [pp.x - dotRadius, pp.y + dotRadius],
-      [pp.x - dotRadius, pp.y - dotRadius],
-    ], { color, width: 0, opacity: 0.95 })
-
-    const lw = pp.lw
-    const lh = lineH
-
-    // Candidate offsets for a label, in priority order. Tried in turn; the
-    // first clean fit wins. If none fit cleanly, the candidate with the
-    // smallest overlap is used as a graceful fallback (instead of slamming
-    // it down on the first slot like the old code).
-    const candidates: Array<{ ox: number; oy: number }> = [
-      // Primary axis stacks (most legible — directly above/below the dot)
-      { ox: 0, oy: dotPad + lh / 2 },
-      { ox: 0, oy: -(dotPad + lh / 2) },
-      { ox: 0, oy: dotPad + lh * 1.6 },
-      { ox: 0, oy: -(dotPad + lh * 1.6) },
-      { ox: 0, oy: dotPad + lh * 2.7 },
-      { ox: 0, oy: -(dotPad + lh * 2.7) },
-      { ox: 0, oy: dotPad + lh * 3.8 },
-      { ox: 0, oy: -(dotPad + lh * 3.8) },
-      // Direct sides
-      { ox: lw / 2 + dotPad, oy: 0 },
-      { ox: -(lw / 2 + dotPad), oy: 0 },
-      // Diagonal nudges, primary distance
-      { ox: lw / 2 + dotPad, oy: dotPad + lh / 2 },
-      { ox: -(lw / 2 + dotPad), oy: dotPad + lh / 2 },
-      { ox: lw / 2 + dotPad, oy: -(dotPad + lh / 2) },
-      { ox: -(lw / 2 + dotPad), oy: -(dotPad + lh / 2) },
-      // Diagonal nudges, extended distance
-      { ox: lw / 2 + dotPad, oy: dotPad + lh * 1.6 },
-      { ox: -(lw / 2 + dotPad), oy: dotPad + lh * 1.6 },
-      { ox: lw / 2 + dotPad, oy: -(dotPad + lh * 1.6) },
-      { ox: -(lw / 2 + dotPad), oy: -(dotPad + lh * 1.6) },
-      // Half-shifted horizontals — sometimes thread between a tight pair of
-      // labels above/below by sliding the center off-axis without going
-      // fully sideways.
-      { ox: lw / 4, oy: dotPad + lh / 2 },
-      { ox: -lw / 4, oy: dotPad + lh / 2 },
-      { ox: lw / 4, oy: -(dotPad + lh / 2) },
-      { ox: -lw / 4, oy: -(dotPad + lh / 2) },
-    ]
-
-    let chosenBox: Box | null = null
-    let chosenOx = candidates[0].ox
-    let chosenOy = candidates[0].oy
-    let bestOverlap = Infinity
-    let bestBox: Box | null = null
-    let bestOx = candidates[0].ox
-    let bestOy = candidates[0].oy
-
-    for (const c of candidates) {
-      const cx = pp.x + c.ox
-      const cy = pp.y + c.oy
-      const box: Box = { x0: cx - lw / 2, y0: cy - lh / 2, x1: cx + lw / 2, y1: cy + lh / 2 }
-      if (box.x0 < 0 || box.x1 > w || box.y0 < 0 || box.y1 > h) continue
-
-      let overlap = 0
-      for (const pb of occupied) {
-        const ow = Math.min(box.x1, pb.x1) - Math.max(box.x0, pb.x0)
-        const oh = Math.min(box.y1, pb.y1) - Math.max(box.y0, pb.y0)
-        if (ow > 0 && oh > 0) overlap += ow * oh
-      }
-
-      if (overlap === 0) {
-        chosenBox = box
-        chosenOx = c.ox
-        chosenOy = c.oy
-        break
-      }
-      if (overlap < bestOverlap) {
-        bestOverlap = overlap
-        bestBox = box
-        bestOx = c.ox
-        bestOy = c.oy
-      }
+  for (const p of points) {
+    const dot: [number, number][] = []
+    for (let i = 0; i <= 12; i++) {
+      const a = (i / 12) * Math.PI * 2
+      dot.push([p.x + Math.cos(a) * dotRadius, p.y + Math.sin(a) * dotRadius])
     }
+    pushStroke(strokes, dot, { color, width: 0, opacity: 1, mode: 'fill' })
 
-    if (!chosenBox) {
-      if (bestBox) {
-        chosenBox = bestBox
-        chosenOx = bestOx
-        chosenOy = bestOy
-      } else {
-        // Every candidate was off-canvas — fall back to the primary slot.
-        const cx = pp.x + chosenOx
-        const cy = pp.y + chosenOy
-        chosenBox = { x0: cx - lw / 2, y0: cy - lh / 2, x1: cx + lw / 2, y1: cy + lh / 2 }
+    let best = { x: p.x + pad, y: p.y - p.lh / 2, cost: Infinity }
+    // Right or left of the dot at several heights, then above and below.
+    const tries: Array<[number, number]> = []
+    for (const f of [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9, 0, 1]) tries.push([pad, -p.lh * f], [-pad - p.lw, -p.lh * f])
+    for (const f of [0, 0.15, 0.3, 0.5, 0.7, 0.85, 1]) tries.push([-p.lw * f, pad], [-p.lw * f, -pad - p.lh])
+    for (const [ox, oy] of tries) {
+      const x = Math.min(Math.max(p.x + ox, 4), w - p.lw - 4)
+      const y = Math.min(Math.max(p.y + oy, 4), h - p.lh - 4)
+      let cost = 0
+      for (const b of occupied) {
+        const ow = Math.min(x + p.lw, b.x1) - Math.max(x, b.x0)
+        const oh = Math.min(y + p.lh, b.y1) - Math.max(y, b.y0)
+        if (ow > 0 && oh > 0) cost += ow * oh
       }
+      if (cost < best.cost) best = { x, y, cost }
+      if (cost === 0) break
     }
-    occupied.push(chosenBox)
-
-    pushText(
-      strokes,
-      [pp.x + chosenOx, pp.y + chosenOy],
-      pp.text,
-      labelSize,
-      color,
-      0.7,
-      'center',
-    )
+    occupied.push({ x0: best.x, y0: best.y, x1: best.x + p.lw, y1: best.y + p.lh })
+    p.lines.forEach((line, i) =>
+      pushText(strokes, [best.x, best.y + (i + 0.5) * lineH], line, labelSize, color, 0.85))
   }
 }
 
@@ -2125,16 +2120,15 @@ function handleWallsWithFigures(
   if (!step) return
 
   const lineColor = (step.params.lineColor as string) || '#f4f1ea'
-  const bgCount = (step.params.bgLineCount as number) ?? 60
+  const lineSpacing = ((step.params.lineSpacing as number) ?? 0.013) * Math.min(w, h)
+  const bgCount = Math.round(w / lineSpacing)
   const bgWidthRange = (step.params.bgStrokeWidth as { min: number; max: number }) ?? { min: 0.7, max: 1.4 }
   const bgOpacityRange = (step.params.bgOpacity as { min: number; max: number }) ?? { min: 0.6, max: 0.9 }
   const figureNames = (step.params.figures as string[]) ?? ['square', 'circle', 'triangle', 'cross', 'x', 'diamond', 'hexagon', 'trapezoid']
-  const cols = (step.params.cols as number) ?? 4
-  const rows = (step.params.rows as number) ?? 2
-  const figureSizeFrac = (step.params.figureSizeFrac as number) ?? 0.13
+  // Eight figures: 4×2 on a wide wall, 2×4 on a tall one.
+  const cols = h > w ? 2 : 4
+  const rows = 8 / cols
   const figureGapFrac = (step.params.figureGapFrac as number) ?? 0.5
-  const figureLineDensity = (step.params.figureLineDensity as number) ?? 9
-  const outlineWidth = (step.params.outlineWidth as number) ?? 1.4
   // Spacing jitter: each line shifts within its slot by up to ±jitter/2 of the
   // slot width. 0 = perfectly even (the old behavior). Values in [0, 0.8]
   // stay collision-free. Hand-painted lines on LeWitt's actual installations
@@ -2155,8 +2149,8 @@ function handleWallsWithFigures(
   const shapes: Record<string, [number, number][]> = {
     square: [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]],
     triangle: [[0, -0.5], [0.5, 0.4], [-0.5, 0.4]],
-    circle: Array.from({ length: 36 }, (_, i) => {
-      const a = (i / 36) * Math.PI * 2
+    circle: Array.from({ length: 96 }, (_, i) => {
+      const a = (i / 96) * Math.PI * 2
       return [Math.cos(a) * 0.5, Math.sin(a) * 0.5] as [number, number]
     }),
     cross: greekCross,
@@ -2177,17 +2171,11 @@ function handleWallsWithFigures(
     }),
   }
 
-  // Lay figures out in a grid centered on the wall. The requested size is
-  // figureSizeFrac × min(wallW, wallH); we auto-shrink (preserving the
-  // requested gap-to-size ratio) if that pushes the grid past 90% of either
-  // wall dimension. This lets the configured sizeFrac stay generous on
-  // desktop without overflowing on narrow mobile walls.
-  const requested = figureSizeFrac * Math.min(w, h)
-  const reqPitch = requested * (1 + figureGapFrac)
-  const reqGridW = (cols - 1) * reqPitch + requested
-  const reqGridH = (rows - 1) * reqPitch + requested
-  const fit = Math.min(1, (0.9 * w) / reqGridW, (0.9 * h) / reqGridH)
-  const figureSize = requested * fit
+  // Figures take as much of the wall as they can while keeping their gaps.
+  const figureSize = Math.min(
+    (0.86 * w) / (cols + (cols - 1) * figureGapFrac),
+    (0.86 * h) / (rows + (rows - 1) * figureGapFrac),
+  )
   const cellPitch = figureSize * (1 + figureGapFrac)
   const gridW = (cols - 1) * cellPitch + figureSize
   const gridH = (rows - 1) * cellPitch + figureSize
@@ -2273,21 +2261,14 @@ function handleWallsWithFigures(
     }
   }
 
-  // 2) For each figure, draw its outline then horizontal lines INSIDE.
+  // 2) Horizontal lines inside each figure, twice as close. There is no
+  //    outline: the figure is made only of the change in direction and tone.
   for (const fig of placedFigures) {
-    const closed: [number, number][] = [...fig.poly, fig.poly[0]]
-    pushStroke(strokes, closed, {
-      color: lineColor,
-      width: outlineWidth,
-      opacity: 0.95,
-      mode: 'stroke',
-    })
-
     const ys = fig.poly.map((p) => p[1])
     const minY = Math.min(...ys)
     const maxY = Math.max(...ys)
     const figH = maxY - minY
-    const lineCount = Math.max(2, Math.round(figH / (figureSize / figureLineDensity)))
+    const lineCount = Math.max(2, Math.round(figH / (lineSpacing * 0.5)))
     for (let j = 0; j < lineCount; j++) {
       const jitter = figureSpacingJitter * (rand() - 0.5)
       const tFrac = (j + 0.5 + jitter) / lineCount
