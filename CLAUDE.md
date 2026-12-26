@@ -35,6 +35,10 @@ styles/globals.css      # All styles
 docs/drawing_instructions.md
 ```
 
+### Metadata
+
+Titles, description and URLs live in `lib/site.ts`; tags in `app/layout.tsx`, structured data and canonical in `app/page.tsx`. Icons and the share image are files in `app/` that Next links by itself; `public/` holds the larger manifest icons, rendered from `app/icon.svg` (#631). `opengraph-image.png` (1200×630) states the number of drawings, so remake it when that changes.
+
 ### Sizing
 
 Strokes are generated in **wall units**, on a wall of constant area (900² units), then scaled as a whole. Never use screen pixels in the engine. A drawing sets its proportions with `wall: { wide, tall }` (defaults 3:2 and 5:6); use 1:1 for both when the instruction says "square". Thumbnails always use a square wall, so every handler must work at any proportion.
