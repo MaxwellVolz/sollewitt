@@ -1,6 +1,6 @@
 # Sol LeWitt Generative Wall Drawings
 
-A Next.js web gallery that renders Sol LeWitt's instruction-based wall drawings using generative algorithms. 35 drawings, 1969–2005.
+A Next.js web gallery that renders Sol LeWitt's instruction-based wall drawings using generative algorithms. 34 drawings, 1969–2005 (#305 is hidden in `lib/drawings/index.ts`).
 
 ## Commands
 

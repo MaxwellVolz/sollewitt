@@ -64,7 +64,7 @@ Redrawing generates a new seed, producing a different valid interpretation of th
 
 ## Implemented Drawings
 
-35 drawings spanning 1969–2005, listed in `lib/drawings/index.ts`. See [`docs/drawing_instructions.md`](docs/drawing_instructions.md) for full instruction texts.
+34 drawings spanning 1969–2005, listed in `lib/drawings/index.ts`. See [`docs/drawing_instructions.md`](docs/drawing_instructions.md) for full instruction texts.
 
 ## Adding a Drawing
 
